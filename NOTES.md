@@ -54,3 +54,19 @@ This is a small but production-minded web crawler. It scrapes the pages, goes to
 - **Webiste to scrape**. I will target books.toscrape.com. another option in the description is quotes.toscrape.com but it's as primitive as it gets. books.toscrape.com is not so diverse either but it looks like a little more complicated website to crawl that has more data. That's the website I will start with but I'll probably switch to another one for more advanced scraping. 
 - **Idempotency**. Idempotency would be reached with several steps. First is normalizing and hashing the fatched urls and storing them as keys for the JSON data so we don't fetch the same webpage twice but rather update the existing data if it was already fetched in the past. Sometimes there can be a scenerio where the link is different but the content is identical. Thats why after we normalized the page content/text/metadata we also hash it and check if it has already been fetched or not. Never fetch the same url twice within one run and update it if the url is already in a JSON
 - **Logging and Error Handling**. use exponential backoffs for retries and use a separate JSON to document requests that couldn't be handled. Would be useful for analytics. Don't retry 404 errors.
+
+### High Level System Design
+In words:
+seed URL -> queue
+while queue is not empty and saved < max_pages:
+    take next URL
+    fetch (robots check, delay, retries) - failed -> log it, continue
+    extract links -> normalize -> filter -> add unseen ones to queue and seen_urls
+    if not a content page -> continue
+    extract main text and metadata -> clean
+    if content_hash already seen -> continue
+    enrich -> add to documents
+write documents atomically
+
+Also added a visualized version:
+![system design](/simple-system-design.svg)
