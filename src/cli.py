@@ -6,7 +6,7 @@ import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
@@ -258,7 +258,7 @@ def _settings_from_args(
     parser: argparse.ArgumentParser,
     args: argparse.Namespace,
     *setting_names: str,
-    **overrides: object,
+    **overrides: Any,
 ) -> Settings:
     given = {name: getattr(args, name) for name in setting_names if hasattr(args, name)}
     try:

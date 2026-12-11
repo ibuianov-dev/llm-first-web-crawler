@@ -6,7 +6,7 @@ import pytest
 
 from src.analytics.report import build_report, length_stats, render_report
 from src.cli import analyze_output_main
-from src.models.crawl import FailureRecord
+from src.models.crawl import FailureRecord, FailureType
 from src.models.document import Document
 from src.models.fetch import FetchResult
 from src.parsing.parser import parse_page
@@ -24,7 +24,7 @@ def documents(
     return [build_document(parse_page(page), NOW, depth) for depth, page in enumerate(pages)]
 
 
-def failure(error_type: str) -> FailureRecord:
+def failure(error_type: FailureType) -> FailureRecord:
     return FailureRecord(
         url="https://x.com/",
         error_type=error_type,

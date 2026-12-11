@@ -97,12 +97,14 @@ def _percent(count: int, total: int) -> str:
     return f"{count / total:.{DECIMALS}%}" if total else "-"
 
 
-def _render_distribution(title: str, counts: Mapping[object, int], total: int) -> str:
-    rows = {label: _count_and_share(count, total) for label, count in counts.items()}
+def _render_distribution[Label](title: str, counts: Mapping[Label, int], total: int) -> str:
+    rows: dict[Label | str, object] = {
+        label: _count_and_share(count, total) for label, count in counts.items()
+    }
     return _render_table(title, rows or {"none": 0})
 
 
-def _render_table(title: str, rows: Mapping[object, object]) -> str:
+def _render_table[Label](title: str, rows: Mapping[Label, object]) -> str:
     lines = [title, "-" * len(title)]
     lines += [f"{label!s:<{LABEL_WIDTH}} {value}" for label, value in rows.items()]
     return "\n".join(lines)

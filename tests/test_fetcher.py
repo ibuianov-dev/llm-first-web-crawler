@@ -24,7 +24,7 @@ def fetch_with(transport: httpx.MockTransport, settings: Settings = NO_WAITING) 
 
 
 def fetch_with_retries_from(
-    responses: list[int | type[Exception]],
+    responses: list[int | type[httpx.RequestError]],
     settings: Settings = NO_WAITING,
     headers: dict[str, str] | None = None,
 ) -> tuple[FetchResult | FetchError, int]:
@@ -183,7 +183,7 @@ def test_network_failures_raise_fetch_error() -> None:
 
 
 @pytest.mark.parametrize("first_failure", [503, 500, 429, httpx.ReadTimeout, httpx.ConnectError])
-def test_transient_failures_are_retried(first_failure: int | type[Exception]) -> None:
+def test_transient_failures_are_retried(first_failure: int | type[httpx.RequestError]) -> None:
     result, calls = fetch_with_retries_from([first_failure, 200])
 
     assert isinstance(result, FetchResult)
@@ -201,7 +201,7 @@ def test_client_errors_other_than_429_are_not_retried(status: int) -> None:
 
 
 @pytest.mark.parametrize("error", [httpx.UnsupportedProtocol, httpx.LocalProtocolError])
-def test_invalid_requests_are_not_retried(error: type[Exception]) -> None:
+def test_invalid_requests_are_not_retried(error: type[httpx.RequestError]) -> None:
     result, calls = fetch_with_retries_from([error, 200])
 
     assert isinstance(result, FetchError)

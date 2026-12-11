@@ -66,7 +66,7 @@ One JSON object per line. Full JSON Schema: [`schema/document.schema.json`](sche
 ## Future work
 
 - Incremental crawls with `ETag` / `Last-Modified`
-- robots.txt and sitemap support
+- robots.txt support (skipped for now since the target site explicitly allows scraping) and sitemaps as seeds
 - Scheduling, monitoring and alerts on failure spikes
 - Near-duplicate detection (MinHash) and dedup across sources
 - Chunking for RAG

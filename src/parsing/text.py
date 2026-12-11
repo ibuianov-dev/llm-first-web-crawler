@@ -1,7 +1,8 @@
 import re
 from collections.abc import Iterator
 
-from bs4 import CData, NavigableString, PageElement, Tag
+from bs4 import Tag
+from bs4.element import CData, NavigableString, PageElement
 
 from ..config.extraction import (
     BLOCK_TAGS,
@@ -84,7 +85,9 @@ def _visible_text_pieces(root: Tag) -> Iterator[str]:
 def _pieces_inside(tag: Tag) -> list[PageElement | str]:
     if tag.name == "br":
         return ["\n"]
-    kept_children = [child for child in tag.children if not _is_noise(child)]
+    kept_children: list[PageElement | str] = [
+        child for child in tag.children if not _is_noise(child)
+    ]
     if tag.name in BLOCK_TAGS:
         return ["\n", *kept_children, "\n"]
     if tag.name in TABLE_CELL_TAGS:

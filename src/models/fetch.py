@@ -36,9 +36,9 @@ class FetchError(Exception):
         retry_after_seconds: float | None = None,
     ) -> None:
         super().__init__(f"{reason}: {url}")
-        self.url = url
-        self.error_type = error_type
-        self.reason = reason
-        self.status_code = status_code
-        self.retry_after_seconds = retry_after_seconds
-        self.attempts = 1
+        self.url: str = url
+        self.error_type: FetchErrorType = error_type
+        self.reason: str = reason
+        self.status_code: int | None = status_code
+        self.retry_after_seconds: float | None = retry_after_seconds
+        self.attempts: int = 1
