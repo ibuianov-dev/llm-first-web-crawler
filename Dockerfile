@@ -1,0 +1,22 @@
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+COPY src ./src
+RUN uv sync --frozen --no-dev
+
+RUN useradd --create-home scraper && mkdir /data && chown scraper /data
+USER scraper
+
+ENV PATH="/app/.venv/bin:$PATH"
+VOLUME /data
+
+ENTRYPOINT ["scrape-site"]
+CMD ["--start-url=https://books.toscrape.com/", "--max-pages=100", "--output=/data/output.jsonl"]

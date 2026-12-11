@@ -1,6 +1,7 @@
 HTML_MEDIA_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 ACCEPT_HEADER = ",".join(sorted(HTML_MEDIA_TYPES))
-FOLLOW_REDIRECTS = True
+MAX_REDIRECTS = 10
+HTML_SNIFF_BYTES = 1024
 
 RETRYABLE_ERROR_TYPES = frozenset({"timeout", "network_error"})
 RETRYABLE_STATUS_CODES = frozenset({429})

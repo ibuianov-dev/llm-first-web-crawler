@@ -10,12 +10,13 @@ FailureType = FetchErrorType | Literal["processing_error"]
 PageOutcome = Literal[
     "saved",
     "not_content",
+    "canonical_elsewhere",
     "duplicate_url",
     "duplicate_content",
     "over_limit",
     "failed",
 ]
-StopReason = Literal["max_pages", "max_fetches", "frontier_exhausted"]
+StopReason = Literal["max_pages", "max_fetches", "frontier_exhausted", "interrupted"]
 
 
 class QueuedUrl(BaseModel):

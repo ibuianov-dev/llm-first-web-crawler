@@ -1,7 +1,7 @@
 import re
 from urllib.parse import urljoin, urlsplit
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, UnicodeDammit
 
 from ..config.extraction import HTML_PARSER
 from ..models.document import ISO_639_1_PATTERN
@@ -42,7 +42,9 @@ def _document_base_url(soup: BeautifulSoup, page_url: str) -> str:
 
 
 def parse_html(raw_html: bytes, declared_charset: str | None) -> BeautifulSoup:
-    return BeautifulSoup(raw_html, HTML_PARSER, from_encoding=declared_charset)
+    trusted_charsets = [declared_charset] if declared_charset else []
+    decoded = UnicodeDammit(raw_html, known_definite_encodings=trusted_charsets, is_html=True)
+    return BeautifulSoup(decoded.unicode_markup or "", HTML_PARSER)
 
 
 def find_canonical_url(soup: BeautifulSoup, page_url: str) -> str:

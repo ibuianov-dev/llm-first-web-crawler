@@ -186,3 +186,83 @@ def test_unlimited_crawl_must_be_requested_and_visits_everything() -> None:
     assert result.stats.stop_reason == "frontier_exhausted"
     assert result.stats.urls_not_visited == 0
     assert len(result.documents) == 6
+
+
+def test_include_and_exclude_filters_limit_what_is_followed() -> None:
+    site = FakeSite()
+    filtered = FAST.model_copy(
+        update={"include_patterns": (r"/a$", r"/b$", r"/empty"), "exclude_patterns": (r"-2$",)}
+    )
+    result = run_crawl(site, filtered)
+
+    assert saved_paths(result) == {"/a", "/b", "/empty-1"}
+    assert site.requests[0] == "/"
+    assert "/c" not in site.requests
+
+
+def crawl_pages(pages: dict[str, str | httpx.Response], settings: Settings = FAST) -> CrawlResult:
+    def handle(request: httpx.Request) -> httpx.Response:
+        page = pages.get(request.url.path)
+        if isinstance(page, httpx.Response):
+            return page
+        if page is None:
+            return httpx.Response(404)
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=page)
+
+    async def run() -> CrawlResult:
+        async with create_client(settings, httpx.MockTransport(handle)) as client:
+            return await crawl(SEED, settings, client)
+
+    return asyncio.run(run())
+
+
+def with_canonical(text: str, canonical: str) -> str:
+    return (
+        f'<html><head><link rel="canonical" href="{canonical}"></head>'
+        f"<body><main><p>{text}</p></main></body></html>"
+    )
+
+
+def test_page_cannot_claim_another_pages_identity_through_its_canonical_link() -> None:
+    result = crawl_pages(
+        {
+            "/": listing("/impostor", "/missing"),
+            "/impostor": with_canonical("impostor text", "/victim"),
+            "/victim": content("the real victim text"),
+        }
+    )
+
+    [document] = result.documents
+    assert document.url == "https://example.com/victim"
+    assert document.body_text == "the real victim text"
+    assert result.stats.outcomes["canonical_elsewhere"] == 1
+
+
+def test_canonical_pointing_to_an_uncrawlable_url_is_ignored() -> None:
+    result = crawl_pages(
+        {"/": listing("/a", "/missing"), "/a": with_canonical("alpha text", "/login")}
+    )
+
+    [document] = result.documents
+    assert document.url == "https://example.com/a"
+
+
+def test_redirect_off_the_site_is_a_failure_not_a_document() -> None:
+    result = crawl_pages(
+        {
+            "/": listing("/leak", "/a"),
+            "/leak": httpx.Response(302, headers={"location": "http://169.254.169.254/"}),
+            "/a": content("alpha text"),
+        }
+    )
+
+    assert saved_paths(result) == {"/a"}
+    [failure] = result.failures
+    assert failure.error_type == "off_site_redirect"
+
+
+def test_documents_and_failures_are_sorted_by_url() -> None:
+    result = run_crawl(FakeSite(), FAST.model_copy(update={"concurrency": 3}))
+
+    urls = [document.url for document in result.documents]
+    assert urls == sorted(urls)

@@ -3,7 +3,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-FetchErrorType = Literal["timeout", "network_error", "http_error", "not_html"]
+FetchErrorType = Literal[
+    "timeout",
+    "network_error",
+    "invalid_request",
+    "http_error",
+    "not_html",
+    "too_large",
+    "off_site_redirect",
+    "too_many_redirects",
+]
 
 
 class FetchResult(BaseModel):
@@ -24,10 +33,12 @@ class FetchError(Exception):
         error_type: FetchErrorType,
         reason: str,
         status_code: int | None = None,
+        retry_after_seconds: float | None = None,
     ) -> None:
         super().__init__(f"{reason}: {url}")
         self.url = url
         self.error_type = error_type
         self.reason = reason
         self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
         self.attempts = 1

@@ -1,28 +1,37 @@
-import copy
 import re
+from collections.abc import Iterator
 
-from bs4 import Tag
+from bs4 import CData, NavigableString, PageElement, Tag
 
 from ..config.extraction import (
     BLOCK_TAGS,
     BOILERPLATE_CLASS_PREFIXES,
+    INVISIBLE_CHARACTER_RANGES,
     NOISE_TAGS,
     TABLE_CELL_TAGS,
+    TEASER_MIN_CUT_LENGTH,
     TEASER_PROBE_LENGTH,
-    ZERO_WIDTH_CHARS,
 )
 
-_ZERO_WIDTH = re.compile(f"[{ZERO_WIDTH_CHARS}]")
+_INVISIBLE = re.compile(
+    "["
+    + "".join(f"{re.escape(first)}-{re.escape(last)}" for first, last in INVISIBLE_CHARACTER_RANGES)
+    + "]"
+)
 _BOILERPLATE_CLASS = re.compile("|".join(map(re.escape, BOILERPLATE_CLASS_PREFIXES)), re.IGNORECASE)
 
 
 def collapse_whitespace(text: str) -> str:
-    return " ".join(_ZERO_WIDTH.sub("", text).split())
+    return " ".join(remove_invisible_characters(text).split())
 
 
 def clean_text(text: str) -> str:
-    lines = (collapse_whitespace(line) for line in text.splitlines())
+    lines = (collapse_whitespace(line) for line in remove_invisible_characters(text).splitlines())
     return "\n".join(line for line in lines if line)
+
+
+def remove_invisible_characters(text: str) -> str:
+    return _INVISIBLE.sub("", text)
 
 
 def attr(tag: Tag | None, name: str) -> str | None:
@@ -39,14 +48,14 @@ def node_text(tag: Tag | None) -> str | None:
 
 
 def html_to_text(node: Tag) -> str:
-    detached_copy = copy.copy(node)
-    _remove_noise(detached_copy)
-    _separate_table_cells(detached_copy)
-    _put_blocks_on_own_lines(detached_copy)
-    return clean_text(detached_copy.get_text())
+    return clean_text("".join(_visible_text_pieces(node)))
 
 
-def remove_repeated_teaser(text: str, probe_length: int = TEASER_PROBE_LENGTH) -> str:
+def remove_repeated_teaser(
+    text: str,
+    probe_length: int = TEASER_PROBE_LENGTH,
+    min_cut_length: int = TEASER_MIN_CUT_LENGTH,
+) -> str:
     original_positions = [index for index, char in enumerate(text) if not char.isspace()]
     compact = "".join(text[index] for index in original_positions)
     if len(compact) < probe_length * 2:
@@ -54,30 +63,37 @@ def remove_repeated_teaser(text: str, probe_length: int = TEASER_PROBE_LENGTH) -
     repeat_start = compact.find(compact[:probe_length], 1)
     if repeat_start == -1:
         return text
-    teaser = compact[:repeat_start]
-    if not compact[repeat_start:].startswith(teaser):
+    teaser, full_text = compact[:repeat_start], compact[repeat_start:]
+    is_exact_repeat = full_text == teaser
+    is_cut_teaser = len(teaser) >= min_cut_length and full_text.startswith(teaser)
+    if not (is_exact_repeat or is_cut_teaser):
         return text
     return text[original_positions[repeat_start] :]
 
 
-def _remove_noise(node: Tag) -> None:
-    for tag in [*node.find_all(list(NOISE_TAGS)), *node.find_all(_is_boilerplate)]:
-        removed_with_ancestor = tag.decomposed
-        if not removed_with_ancestor:
-            tag.decompose()
+def _visible_text_pieces(root: Tag) -> Iterator[str]:
+    pending: list[PageElement | str] = [root]
+    while pending:
+        element = pending.pop()
+        if isinstance(element, Tag):
+            pending.extend(reversed(_pieces_inside(element)))
+        elif type(element) in (str, NavigableString, CData):
+            yield str(element)
 
 
-def _separate_table_cells(node: Tag) -> None:
-    for cell in node.find_all(list(TABLE_CELL_TAGS)):
-        cell.append(" ")
+def _pieces_inside(tag: Tag) -> list[PageElement | str]:
+    if tag.name == "br":
+        return ["\n"]
+    kept_children = [child for child in tag.children if not _is_noise(child)]
+    if tag.name in BLOCK_TAGS:
+        return ["\n", *kept_children, "\n"]
+    if tag.name in TABLE_CELL_TAGS:
+        return [*kept_children, " "]
+    return kept_children
 
 
-def _put_blocks_on_own_lines(node: Tag) -> None:
-    for line_break in node.find_all("br"):
-        line_break.replace_with("\n")
-    for block in node.find_all(list(BLOCK_TAGS)):
-        block.insert_before("\n")
-        block.insert_after("\n")
+def _is_noise(element: PageElement) -> bool:
+    return isinstance(element, Tag) and (element.name in NOISE_TAGS or _is_boilerplate(element))
 
 
 def _is_boilerplate(tag: Tag) -> bool:

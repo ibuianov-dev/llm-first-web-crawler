@@ -21,9 +21,11 @@ Scope is deliberately small. This is not a framework or a distributed crawler: i
 ## Current state
 
 - **The one-page pipeline is complete.** `uv run scrape-page <url>` fetches one page and prints a validated `Document` as JSON. `uv run export-schema` writes `schema/document.schema.json` from the `Document` model.
-- **The crawler and CLI are complete.** `uv run scrape-site --start-url=https://books.toscrape.com/ --max-pages=100 --output=output.jsonl` crawls, writes the documents and a failure log atomically, and prints a JSON run summary. `uv run pytest` runs 121 offline tests.
+- **The crawler and CLI are complete.** `uv run scrape-site --start-url=https://books.toscrape.com/ --max-pages=100 --output=output.jsonl` crawls, writes the documents and a failure log atomically, and prints a JSON run summary. `uv run analyze-output output.jsonl` prints collection statistics (add `--json` for machine-readable output). `uv run pytest` runs 187 offline tests.
 - A full crawl of books.toscrape.com (defaults, `--max-pages=5000`) took ~10 minutes: 1,194 pages fetched, 1,000 books saved (all of them), 194 listing pages followed, 0 failures, no URL fetched twice.
-- Not built yet: configurable include/exclude URL filters, README, analytics, Dockerfile.
+- The pipeline was hardened against a hostile local test server (off-site redirects, redirect loops, gzip bombs, drip-fed bodies, binary bodies without a content type, wrong charsets, control characters, canonical hijacking, 50k-level nesting, Ctrl-C, unwritable outputs). Each case has a regression test.
+- A `Dockerfile` exists (entry point `scrape-site`, output in the `/data` volume) but has not been built yet because the Docker daemon wasn't running.
+- Not built yet: README.
 - Dependencies: `httpx`, `beautifulsoup4`, `lxml`, `pydantic`. Dev: `ruff`, `pytest`.
 - `README.md` is empty and is a required deliverable.
 - The module layout below is agreed. Add new modules in the same style; don't reorganize it without asking.
@@ -42,19 +44,20 @@ Treat these as settled. Raise concerns, but don't silently change them.
 |---|---|
 | Target site | `books.toscrape.com` to start. The user may switch to a richer site (e.g. a docs site) later, so keep site-specific logic isolated. |
 | Traversal | BFS from the seed URL. |
-| Limits | Every run is bounded unless unlimited is asked for explicitly. `--max-pages` (default 100) counts **saved documents**. `--max-fetches` (default 1000) counts URLs visited, saved or not, so a site full of listings, duplicates or failures still stops. `--no-limit` is the only way to remove both; it cannot be combined with either flag and logs a warning. Optional `--max-depth` stops following links beyond that BFS distance and also applies with `--no-limit`. `stats.stop_reason` says which limit ended the run (`max_pages`, `max_fetches`, `frontier_exhausted`). |
+| Limits | Every run is bounded unless unlimited is asked for explicitly. `--max-pages` (default 100) counts **saved documents**. `--max-fetches` (default 1000) counts URLs visited, saved or not, so a site full of listings, duplicates or failures still stops. `--no-limit` is the only way to remove both; it cannot be combined with either flag and logs a warning. Optional `--max-depth` stops following links beyond that BFS distance and also applies with `--no-limit`. `stats.stop_reason` says which limit ended the run (`max_pages`, `max_fetches`, `frontier_exhausted`, or `interrupted` after Ctrl-C). |
 | Listing pages | Followed for links, never saved (`NOT_SAVED_CONTENT_TYPES` in `config/crawling.py`). |
 | Concurrency | A few async workers (`Settings.concurrency`, default 2, max 8) share one `RateLimiter`, which spaces every request, retries included, by `request_delay_seconds` (default 0.5). |
 | Scope | Same domain as the seed URL only. |
-| HTTP client | `httpx`, async, with explicit politeness: a global rate limit / delay between requests, not per-worker sleeps. Keep concurrency low. |
+| HTTP client | `httpx`, async, with explicit politeness: a global rate limit / delay between requests, not per-worker sleeps. Keep concurrency low. Redirects are followed by hand (at most `MAX_REDIRECTS`) and only to the same host and an http(s) scheme; anything else is an `off_site_redirect` failure and the target is never requested, so a page cannot point the crawler at internal addresses. Bodies are streamed and abandoned past `--max-page-bytes` (default 5 MiB, counted after decompression, so gzip bombs stop early). `--timeout` is a deadline for the whole attempt, redirects and body included, so a server that drips bytes cannot hold a worker. A response without a content type must look like markup (no NUL byte, a `<` in the first KiB). |
 | robots.txt | Not implemented for now; the target site explicitly allows scraping. May be added later (`urllib.robotparser`). |
-| Retries | Exponential backoff on timeouts, connection errors, 429 and 5xx, with a max attempt count. Never retry 4xx other than 429. |
+| Retries | Exponential backoff on timeouts, connection errors, 429 and 5xx, with a max attempt count. Never retry 4xx other than 429, and never retry `invalid_request` errors (unsupported protocol, malformed request). A backoff pauses the shared `RateLimiter`, so every worker backs off together. `Retry-After` (seconds or HTTP date) is honored; if it asks for longer than `MAX_BACKOFF_SECONDS`, the URL is given up rather than retried early. |
 | Failures | Logged to a separate JSON/JSONL failure log (URL, error type, status, attempts, timestamp), never crash the run. |
 | Storage | Local files, JSONL. No database. |
 | Dedup within a run | Never fetch the same normalized URL twice (`seen_urls` set). Skip documents whose `content_hash` was already saved under another URL this run. |
 | Re-runs | Each run writes a complete new output file that replaces the previous one; nothing is merged. Idempotency comes from within-run dedup plus the stable `id = sha256(normalized_url)`: two runs over the same site give the same records, never duplicates. To keep an older run, pass a different `--output`. |
-| Output writes | Atomic: write to `<output>.tmp`, fsync, then `os.replace()`; the temporary file is removed if writing fails. Don't replace the output if a run produced zero documents (exit code 1). |
+| Output writes | Atomic: write to `<output>.tmp`, fsync, then `os.replace()`; the temporary file is removed if writing fails. Don't replace the output if a run produced zero documents (exit code 1). Both output paths are checked for writability before crawling (argument error, exit code 2), and `--failures` may not equal `--output`, so a long crawl never dies at the final write. Documents and failures are written sorted by URL so two runs diff cleanly. On Ctrl-C the CLI writes what was saved so far with `stop_reason: interrupted` and exits 130; a second Ctrl-C quits immediately. |
 | Failure log | `<output stem>.failures.jsonl` next to the output unless `--failures` is given; rewritten on every run, even when empty, so it never shows a previous run's failures. |
+| URL filters | `--include REGEX` / `--exclude REGEX`, repeatable, searched anywhere in the normalized URL. A URL is followed if it matches at least one include (when any are given) and no exclude. They decide what is **fetched**, not only what is saved, so they also save requests. The seed URL is always fetched. Invalid regexes are rejected by `Settings`. |
 | CLI | `argparse`, no config file. Every `Settings` field is a flag; Pydantic validates them and errors become argparse errors (exit code 2). |
 
 ## Open decisions
@@ -62,7 +65,6 @@ Treat these as settled. Raise concerns, but don't silently change them.
 Ask the user before settling these:
 
 - Final document schema (draft below).
-- How configurable URL filters work (bonus task), e.g. include/exclude regex patterns.
 
 ## Pipeline
 
@@ -94,22 +96,24 @@ Keep these responsibilities separate. The assignment explicitly grades separatio
 Layout of the `src/` package (the import name is `src`, e.g. `from src.parsing.parser import parse_page`). Code is split three ways: **configuration** (values), **models** (data types) and **logic** (functions). Each kind lives in its own place:
 
 ```text
-cli.py                       argument parsing, logging, running, printing; entry points for `scrape-site`, `scrape-page`, `export-schema`
-urls.py                      normalize_url, try_normalize_url, is_crawlable (link filter)
+cli.py                       argument parsing, logging, running, printing; entry points for `scrape-site`, `scrape-page`, `analyze-output`, `export-schema`
+urls.py                      normalize_url, try_normalize_url, is_crawlable (built-in link filter), passes_url_filters (user include/exclude)
 config/                      VALUES ONLY, no logic
-    settings.py              Settings (Pydantic): runtime values a user can change per run (timeout, user agent, max pages/depth, delay, concurrency, attempts, backoff)
-    http.py                  HTML media types, Accept header, redirect policy, retryable errors and statuses, backoff multiplier and cap
-    urls.py                  allowed schemes, default ports, tracking params, index filenames, non-HTML extensions, non-content path segments, search query params
+    settings.py              Settings (Pydantic): runtime values a user can change per run (timeout, user agent, max pages/fetches/depth, max page bytes, delay, concurrency, attempts, backoff, filters)
+    http.py                  HTML media types, Accept header, max redirects, HTML sniff size, retryable errors and statuses, backoff multiplier and cap
+    urls.py                  allowed schemes, default ports, tracking and session params, index filenames, percent-encoding rules, non-HTML extensions, non-content path segments, search query params
     crawling.py              content types that are followed but not saved, seed depth
-    extraction.py            HTML parser backend, noise/block/boilerplate tag lists, main-container and listing selectors, extraction method labels
+    extraction.py            HTML parser backend, noise/block/boilerplate tag lists, invisible character ranges, teaser thresholds, main-container and listing selectors, extraction method labels
     enrichment.py            reading speed and rounding for derived signals
-    cli.py                   log format, JSON indent, default output path, schema path
+    cli.py                   log format, JSON indent, default output path, schema path, interrupted exit code
     storage.py               file encoding, temporary file suffix, failure log suffix
+    analytics.py             top tag count, rounding, percentile, report label width
     sites/
-        books_toscrape.py    hostname, every CSS selector, table row labels, rating and currency maps
+        books_toscrape.py    hostname, every CSS selector, table row labels, placeholder categories, rating and currency maps
 models/                      DATA TYPES ONLY (Pydantic), no logic
     fetch.py                 FetchResult, FetchError (with error_type and attempts), FetchErrorType
     crawl.py                 QueuedUrl, FailureRecord, CrawlStats, CrawlResult, PageOutcome, RunSummary
+    analytics.py             LengthStats, OutputReport
     page.py                  Extraction, ParsedPage (includes the page's links)
     metadata.py              BookMetadata (site metadata models; becomes a union discriminated by `kind` when a second site is added)
     document.py              Document, ContentType, SCHEMA_VERSION, field patterns: the output contract and source of the JSON Schema file
@@ -127,8 +131,12 @@ transforming/
 crawling/
     crawler.py               crawl / Crawler: the BFS frontier, seen_urls, saved URLs and content hashes, limits, failure records, stats
 storage/
-    jsonl.py                 write_jsonl_atomically, read_jsonl, default_failure_log_path
+    jsonl.py                 write_jsonl_atomically, ensure_writable, read_jsonl (errors name the line), default_failure_log_path
+analytics/
+    report.py                build_report (pure, from documents and failures), render_report (text tables)
 ```
+
+Outside `src/` as well: `Dockerfile` (uv base image, non-root user, `scrape-site` entry point, `/data` volume) and `.dockerignore`.
 
 Outside `src/`: `tests/` (pytest; `conftest.py` builds `FetchResult`s from saved pages in `tests/fixtures/`) and `schema/document.schema.json` (generated by `uv run export-schema`; regenerate it whenever `Document` or a metadata model changes).
 
@@ -149,8 +157,10 @@ Import rules, so there are no cycles:
 
 Crawler details:
 
-- `seen_urls` holds every queued URL plus each page's final URL after redirects and its canonical URL, so none is queued again. A redirect to an already saved page still costs one request (the target is only known after following it); it is counted as `duplicate_url`.
-- Saving is decided per page in this order: listing → `not_content`; canonical URL already saved → `duplicate_url`; non-empty body whose hash was already saved → `duplicate_content`; limit already reached by another worker → `over_limit`; otherwise `saved`.
+- `seen_urls` holds every queued URL plus each page's final URL after redirects, so none is queued again. A redirect to an already saved page still costs one request (the target is only known after following it); it is counted as `duplicate_url`.
+- A page's canonical link is trusted only to point at the page itself (its queued or final URL). If it names a different URL that the crawler may follow (`is_crawlable` and the URL filters), that URL is queued at the same depth and this page is skipped as `canonical_elsewhere`: the canonical page is saved from its own content, so a page cannot publish its text under another page's URL and `id`. If the canonical URL may not be followed, it is ignored and the page is saved under its final URL.
+- Saving is decided per page in this order: listing → `not_content`; canonical points elsewhere → `canonical_elsewhere`; URL already saved → `duplicate_url`; non-empty body whose hash was already saved → `duplicate_content`; limit already reached by another worker → `over_limit`; otherwise `saved`.
+- `parse_page` runs in a worker thread (`asyncio.to_thread`), so a slow page never stalls the event loop, the rate limiter or other workers. Crawler state is only changed on the event loop.
 - Once either limit is reached, workers drain the queue without fetching (`urls_not_visited`). A visit counts toward `max_fetches` when it starts, so the fetch limit is never exceeded; pages already in flight when `max_pages` is reached are dropped as `over_limit`.
 - A full crawl of books.toscrape.com needs ~1,194 fetches for 1,000 books, so `--max-pages` above ~840 also needs a higher `--max-fetches` (or `--no-limit`).
 - Any unexpected exception while processing a page becomes a `processing_error` failure record; the run continues.
@@ -168,6 +178,9 @@ Crawler details:
 - `mailto:` / `javascript:` URLs pass through `normalize_url` unchanged; `is_crawlable` rejects them.
 - `is_crawlable` rejects: other hosts (subdomains included), non-HTTP schemes, non-HTML file extensions, paths with a segment such as `login`, `account`, `cart` or `search` (whole segments only, so a book slug containing "search" is kept), and URLs with a search query parameter (`q`, `query`, `search`, `s`).
 - Links are resolved against `<base href>` when the page has one.
+- Percent-encoding is normalized (unreserved characters decoded, other escapes upper-cased, spaces and non-ASCII in the path encoded), so `%7Euser` and `~user` are one URL. Unicode hosts become punycode, a trailing dot on the host is dropped, IPv6 hosts keep their brackets.
+- Session IDs are removed: `;jsessionid=` path parameters and `jsessionid`, `phpsessid`, `aspsessionid`, `sessionid` query parameters.
+- Query parameters are sorted by key only (stable), so repeated keys keep their order; a key without `=` stays without one.
 
 ## Content extraction
 
@@ -187,10 +200,17 @@ Known weaknesses of the generic path, which on books.toscrape.com only runs as a
 
 Cleaning: strip tags, decode entities, normalize whitespace (collapse runs, keep paragraph breaks as single newlines), drop empty or boilerplate lines. Never output raw HTML in `body_text`.
 
+- `html_to_text` walks the tree once with an explicit stack, skipping noise subtrees, instead of copying and mutating it; the old approach was quadratic in nesting depth (20k nested `div`s: 7.3 s, now 0.03 s).
+- Control characters, zero-width characters, the soft hyphen and bidirectional overrides are removed (`INVISIBLE_CHARACTER_RANGES`). They are invisible to readers but can hide or reorder text for a model. lxml turns NUL bytes into `U+FFFD`, which is kept as a sign of corrupt input.
+- Bytes are decoded with `UnicodeDammit`, which tries the declared charset strictly and falls back to the `<meta charset>` and then detection. Passing the charset to lxml directly let it decode invalid bytes into `U+FFFD`.
+
+URL filters on books.toscrape.com: book URLs (`/catalogue/<slug>/`) carry no category, so `--include` cannot select a category's books; `--exclude 'page-\d+'` (skip pagination) is the realistic example. Filters are meant for sites with meaningful paths such as `/docs/`.
+
 On books.toscrape.com: book pages are the content; category and paginated listing pages are for discovery. Useful structured fields: title, description, category (from breadcrumbs), price, availability, star rating, UPC, number of reviews.
 
 - A book's `body_text` is its description only. Price, rating, stock and so on go in `metadata`, so embeddings see prose and filters see structured values.
-- Every description starts with a ~375-character teaser cut off mid-word, then repeats the full text, and ends with a literal "...more". Both are stripped; otherwise word counts double. About 1% of teasers differ from the full text in whitespace (`Six ,the` vs `Six , the`), so the repeat is found and compared with whitespace ignored (fixture: `book_teaser_whitespace_differs.html`).
+- Every description starts with a ~375-character teaser cut off mid-word, then repeats the full text, and ends with a literal "...more". Both are stripped; otherwise word counts double. About 1% of teasers differ from the full text in whitespace (`Six ,the` vs `Six , the`), so the repeat is found and compared with whitespace ignored (fixture: `book_teaser_whitespace_differs.html`). Measured teasers are 306–322 non-space characters, so a prefix only counts as a teaser if it is at least `TEASER_MIN_CUT_LENGTH` (250) long or the rest is an exact copy of it; a description that genuinely opens with a repeated sentence is left alone.
+- `Default` and `Add a comment` are placeholder categories on the site (about 220 books). They become `category: null` and no tag, since they carry no topic.
 - Listing pages are recognized by `article.product_pod`. A category can contain a single card, so the generic "one `<article>` means an article" rule must not run on this site.
 - Some descriptions have words glued together (`treetopDon't`, from poems whose line breaks the site dropped). This is in the source HTML, not an extraction bug; splitting at lowercase→uppercase would break names like "McDonald", so the text is kept as is.
 - The server sends `Content-Type: text/html` without a charset. Parse the raw bytes so the `<meta charset>` is used; decoding as Latin-1 turns `£` into `Â£`.
@@ -244,6 +264,9 @@ One JSON object per line. Every document has every field; use `null` for unknown
 - [x] Failure log
 - [ ] README: site chosen and why; how to run (dependencies, commands, configuration); schema; design decisions (which pages are kept, how main content is extracted, why these metadata fields help AI workflows); Future Work
 - [x] JSON Schema file (`schema/document.schema.json`)
-- Bonus: unit tests, configurable URL filters, analytics script (doc count, average length, language distribution), Dockerfile
+- [x] Bonus: unit tests
+- [x] Bonus: configurable URL filters (`--include` / `--exclude`)
+- [x] Bonus: analytics (`analyze-output`: doc count, length stats, language / content type / depth / tag distribution, duplicates, failures)
+- [ ] Bonus: Dockerfile, written but not yet built and run
 
 Future Work ideas worth keeping for the README: incremental crawls with `ETag` / `Last-Modified`, robots.txt support, scheduling, monitoring and alerting, near-duplicate detection (MinHash/SimHash) and dedup across sources, chunking for RAG, JS rendering for dynamic sites.

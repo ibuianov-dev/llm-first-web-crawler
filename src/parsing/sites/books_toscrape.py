@@ -82,7 +82,10 @@ def _book_description(product: Tag) -> str:
 
 def _category(soup: BeautifulSoup) -> str | None:
     crumbs = [collapse_whitespace(a.get_text()) for a in soup.select(cfg.BREADCRUMB_LINK_SELECTOR)]
-    return crumbs[-1] if len(crumbs) >= cfg.MIN_BREADCRUMBS_WITH_CATEGORY else None
+    if len(crumbs) < cfg.MIN_BREADCRUMBS_WITH_CATEGORY:
+        return None
+    category = crumbs[-1]
+    return None if category in cfg.PLACEHOLDER_CATEGORIES else category
 
 
 def _is_in_stock(availability: str | None) -> bool | None:

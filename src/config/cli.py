@@ -5,3 +5,4 @@ QUIET_LOGGERS = ("httpx", "httpcore")
 SCHEMA_OUTPUT_PATH = "schema/document.schema.json"
 DEFAULT_OUTPUT_PATH = "output.jsonl"
 DURATION_DECIMALS = 1
+EXIT_INTERRUPTED = 130

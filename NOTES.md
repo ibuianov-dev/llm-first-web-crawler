@@ -93,3 +93,15 @@ With one page working the rest was wrapping it into a BFS loop and writing the r
 - **Full run**. Crawled the whole site in ~10 minutes: 1194 pages fetched, all 1000 books saved, 194 listing pages followed, 0 failures, no url fetched twice. One thing I noticed is that some descriptions have glued words ("treetopDon't") but that's in the site's html itself, so I left it as is.
 
 Next step is the README and the bonus tasks (url filters, analytics, Dockerfile).
+
+### Breaking It On Purpose
+Once everything worked on books.toscrape I wanted to see what happens when a site isn't so friendly, so I wrote a small local server that does nasty things on purpose and pointed the crawler at it. A few things broke and I fixed them:
+- **Redirects**. httpx followed redirects anywhere, so a page on the site could redirect to another host (even localhost or 169.254.169.254) and the crawler would happily save whatever was there. Now redirects are followed by hand and only on the same host, anything else goes to the failure log and the target is never requested.
+- **Huge or endless responses**. There was no size limit, a 76KB gzip response blew up to 1.1GB of memory. The timeout was also per read so a server sending a byte every second could hold a worker forever. Bodies are streamed now with a 5MB cap (`--max-page-bytes`) and the timeout covers the whole request.
+- **Bad pages**. Binary files without a content type got saved as documents, a wrong charset turned "café" into "caf�" and control/bidi characters ended up in body_text. Pages without a content type have to look like html now, decoding falls back when the declared charset is wrong and invisible characters are stripped. Deeply nested html (50k divs) took 47s to clean and blocked the other workers, so text extraction is a single pass now and parsing runs in a thread.
+- **Canonical links**. A page could say its canonical is some other url and its text would get saved under that url. Now if the canonical points somewhere else I fetch that page instead and save its own content.
+- **Losing a run**. Ctrl-C or an output path that can't be written threw away the whole crawl at the very end. Paths are checked before crawling and on Ctrl-C whatever was saved gets written with stop_reason "interrupted".
+
+Also fixed some smaller stuff: Retry-After is respected, a retry pauses all workers not just one, "Default" and "Add a comment" aren't used as tags anymore since they're placeholder categories, and output is sorted by url so two runs diff cleanly. Every case got a test, 187 now.
+
+Next step is the README and building the Docker image.

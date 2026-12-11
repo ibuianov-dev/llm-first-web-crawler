@@ -79,3 +79,12 @@ def test_teaser_is_removed_when_its_whitespace_differs_from_the_full_text() -> N
     opening = "From the authors of the New York Times bestseller George Washington"
     assert body.startswith(opening)
     assert body.count(opening) == 1
+
+
+def test_placeholder_category_is_not_used_as_a_tag(book_page: FetchResult) -> None:
+    placeholder_html = book_page.content.replace(b">Poetry</a>", b">Default</a>")
+    page = parse_page(book_page.model_copy(update={"content": placeholder_html}))
+
+    assert page.content.tags == []
+    assert page.content.metadata is not None
+    assert page.content.metadata.category is None

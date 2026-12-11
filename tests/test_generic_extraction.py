@@ -66,3 +66,17 @@ def test_malformed_canonical_url_falls_back_to_page_url(generic_page: FetchResul
     html = b'<html><head><link rel="canonical" href="https://example.com:99999/x"></head></html>'
     page = parse_page(generic_page.model_copy(update={"content": html}))
     assert page.canonical_url == "https://example.com/articles/crawler/"
+
+
+@pytest.mark.parametrize("declared_charset", ["utf-8", "not-a-real-charset"])
+def test_charset_that_cannot_decode_the_page_is_ignored(
+    generic_page: FetchResult, declared_charset: str
+) -> None:
+    latin1_html = "<html><body><main><p>café naïve £5</p></main></body></html>".encode("latin-1")
+    page = parse_page(
+        generic_page.model_copy(
+            update={"content": latin1_html, "declared_charset": declared_charset}
+        )
+    )
+
+    assert page.content.body_text == "café naïve £5"

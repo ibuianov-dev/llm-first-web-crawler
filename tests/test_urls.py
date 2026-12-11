@@ -1,6 +1,8 @@
+import re
+
 import pytest
 
-from src.urls import is_crawlable, normalize_url, try_normalize_url
+from src.urls import is_crawlable, normalize_url, passes_url_filters, try_normalize_url
 
 
 @pytest.mark.parametrize(
@@ -18,10 +20,35 @@ from src.urls import is_crawlable, normalize_url, try_normalize_url
         ("https://example.com/?b=2&a=1", "https://example.com/?a=1&b=2"),
         ("https://example.com/?utm_source=x&UTM_MEDIUM=y&gclid=z&q=1", "https://example.com/?q=1"),
         ("https://example.com/?empty=", "https://example.com/?empty="),
+        ("https://example.com/?flag", "https://example.com/?flag"),
+        ("https://example.com/?b=2&a=1&b=1", "https://example.com/?a=1&b=2&b=1"),
+        ("https://example.com/?PHPSESSID=x&page=2", "https://example.com/?page=2"),
+        ("https://example.com/a;jsessionid=AB12/b", "https://example.com/a/b"),
+        ("https://example.com/%7Euser/%41", "https://example.com/~user/A"),
+        ("https://example.com/a%2fb", "https://example.com/a%2Fb"),
+        ("https://example.com/a b/café", "https://example.com/a%20b/caf%C3%A9"),
+        ("https://example.com/%2E%2E/a", "https://example.com/a"),
+        ("https://bücher.example/", "https://xn--bcher-kva.example/"),
+        ("https://example.com./a", "https://example.com/a"),
+        ("http://[::1]:8080/a", "http://[::1]:8080/a"),
+        ("mailto:someone@example.com", "mailto:someone@example.com"),
     ],
 )
 def test_normalize_url(url: str, expected: str) -> None:
     assert normalize_url(url) == expected
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://Example.com/%7euser/café?b=1&utm_source=x&a=%2F",
+        "http://[::1]/a/../b",
+        "https://bücher.example/a b",
+    ],
+)
+def test_normalizing_twice_changes_nothing(url: str) -> None:
+    once = normalize_url(url)
+    assert normalize_url(once) == once
 
 
 def test_relative_url_is_resolved_against_base() -> None:
@@ -88,3 +115,24 @@ def test_same_site_html_pages_are_crawlable(url: str) -> None:
 )
 def test_other_sites_assets_and_non_content_pages_are_not_crawlable(url: str) -> None:
     assert not is_crawlable(url, HOST)
+
+
+def compiled(*patterns: str) -> list[re.Pattern[str]]:
+    return [re.compile(pattern) for pattern in patterns]
+
+
+@pytest.mark.parametrize(
+    ("url", "include", "exclude", "expected"),
+    [
+        ("https://x.com/docs/a", (), (), True),
+        ("https://x.com/docs/a", (r"/docs/",), (), True),
+        ("https://x.com/blog/a", (r"/docs/",), (), False),
+        ("https://x.com/blog/a", (r"/docs/", r"/blog/"), (), True),
+        ("https://x.com/docs/old/a", (r"/docs/",), (r"/old/",), False),
+        ("https://x.com/page-2.html", (), (r"page-\d+",), False),
+    ],
+)
+def test_url_filters(
+    url: str, include: tuple[str, ...], exclude: tuple[str, ...], expected: bool
+) -> None:
+    assert passes_url_filters(url, compiled(*include), compiled(*exclude)) is expected

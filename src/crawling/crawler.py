@@ -1,7 +1,9 @@
 import asyncio
 import logging
+import re
 from collections import Counter
 from datetime import UTC, datetime
+from operator import attrgetter
 from urllib.parse import urlsplit
 
 import httpx
@@ -23,7 +25,7 @@ from ..models.fetch import FetchError
 from ..models.page import ParsedPage
 from ..parsing.parser import parse_page
 from ..transforming.transformer import build_document
-from ..urls import is_crawlable, normalize_url, try_normalize_url
+from ..urls import is_crawlable, normalize_url, passes_url_filters, try_normalize_url
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,8 @@ class Crawler:
         self._client = client
         self._seed_url = normalize_url(seed_url)
         self._allowed_host = urlsplit(self._seed_url).hostname or ""
+        self._include_patterns = [re.compile(pattern) for pattern in settings.include_patterns]
+        self._exclude_patterns = [re.compile(pattern) for pattern in settings.exclude_patterns]
         self._rate_limiter = RateLimiter(settings.request_delay_seconds)
         self._frontier: asyncio.Queue[QueuedUrl] = asyncio.Queue()
         self._seen_urls: set[str] = set()
@@ -62,7 +66,14 @@ class Crawler:
             for worker in workers:
                 worker.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
-        return CrawlResult(documents=self._documents, failures=self._failures, stats=self._stats())
+        return self.result()
+
+    def result(self, interrupted: bool = False) -> CrawlResult:
+        return CrawlResult(
+            documents=sorted(self._documents, key=attrgetter("url")),
+            failures=sorted(self._failures, key=attrgetter("url")),
+            stats=self._stats(interrupted),
+        )
 
     @property
     def _page_limit_reached(self) -> bool:
@@ -74,7 +85,9 @@ class Crawler:
         max_fetches = self._settings.max_fetches
         return max_fetches is not None and self._fetches_started >= max_fetches
 
-    def _stop_reason(self) -> StopReason:
+    def _stop_reason(self, interrupted: bool) -> StopReason:
+        if interrupted:
+            return "interrupted"
         if self._page_limit_reached:
             return "max_pages"
         if self._fetch_limit_reached:
@@ -108,21 +121,28 @@ class Crawler:
             )
             return
 
-        self._mark_seen(fetched.url_after_redirects)
-        page = parse_page(fetched)
-        self._mark_seen(page.canonical_url)
+        final_url = try_normalize_url(fetched.url_after_redirects) or queued.url
+        self._seen_urls.add(final_url)
+        page = await asyncio.to_thread(parse_page, fetched)
         self._follow_links(page.links, queued.depth + 1)
-        outcome = self._keep_if_new_content(page, fetched.fetched_at, queued.depth)
+        outcome = self._keep_if_new_content(page, fetched.fetched_at, queued, final_url)
         self._outcomes[outcome] += 1
 
     def _keep_if_new_content(
-        self, page: ParsedPage, fetched_at: datetime, depth: int
+        self, page: ParsedPage, fetched_at: datetime, queued: QueuedUrl, final_url: str
     ) -> PageOutcome:
         if page.content.content_type in NOT_SAVED_CONTENT_TYPES:
             return "not_content"
+        canonical_is_another_page = page.canonical_url not in (queued.url, final_url)
+        if canonical_is_another_page and self._should_follow(page.canonical_url):
+            logger.info("%s names %s as canonical, fetching that", final_url, page.canonical_url)
+            self._enqueue(page.canonical_url, queued.depth)
+            return "canonical_elsewhere"
+        if canonical_is_another_page:
+            page = page.model_copy(update={"canonical_url": final_url})
         if page.canonical_url in self._saved_urls:
             return "duplicate_url"
-        document = build_document(page, fetched_at, depth)
+        document = build_document(page, fetched_at, queued.depth)
         has_body = bool(document.body_text)
         if has_body and document.content_hash in self._saved_content_hashes:
             logger.info("same content as an earlier page, skipping %s", document.url)
@@ -138,7 +158,7 @@ class Crawler:
             "saved %d/%s (depth %d) %s",
             len(self._documents),
             self._settings.max_pages or "unlimited",
-            depth,
+            queued.depth,
             document.url,
         )
         return "saved"
@@ -148,18 +168,19 @@ class Crawler:
         if max_depth is not None and depth > max_depth:
             return
         for link in links:
-            if is_crawlable(link, self._allowed_host):
+            if self._should_follow(link):
                 self._enqueue(link, depth)
+
+    def _should_follow(self, url: str) -> bool:
+        return is_crawlable(url, self._allowed_host) and passes_url_filters(
+            url, self._include_patterns, self._exclude_patterns
+        )
 
     def _enqueue(self, url: str, depth: int) -> None:
         if url in self._seen_urls:
             return
         self._seen_urls.add(url)
         self._frontier.put_nowait(QueuedUrl(url=url, depth=depth))
-
-    def _mark_seen(self, url: str) -> None:
-        if normalized := try_normalize_url(url):
-            self._seen_urls.add(normalized)
 
     def _record_failure(
         self,
@@ -182,10 +203,10 @@ class Crawler:
             )
         )
 
-    def _stats(self) -> CrawlStats:
+    def _stats(self, interrupted: bool) -> CrawlStats:
         return CrawlStats(
             seed_url=self._seed_url,
-            stop_reason=self._stop_reason(),
+            stop_reason=self._stop_reason(interrupted),
             urls_discovered=len(self._seen_urls),
             urls_not_visited=self._urls_not_visited,
             pages_fetched=sum(self._outcomes.values()) - self._outcomes["failed"],
