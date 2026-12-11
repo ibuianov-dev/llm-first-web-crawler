@@ -21,10 +21,10 @@ Scope is deliberately small. This is not a framework or a distributed crawler: i
 ## Current state
 
 - **The one-page pipeline is complete.** `uv run scrape-page <url>` fetches one page and prints a validated `Document` as JSON. `uv run export-schema` writes `schema/document.schema.json` from the `Document` model.
-- **The crawler and CLI are complete.** `uv run scrape-site --start-url=https://books.toscrape.com/ --max-pages=100 --output=output.jsonl` crawls, writes the documents and a failure log atomically, and prints a JSON run summary. `uv run analyze-output output.jsonl` prints collection statistics (add `--json` for machine-readable output). `uv run pytest` runs 187 offline tests.
+- **The crawler and CLI are complete.** `uv run scrape-site --start-url=https://books.toscrape.com/ --max-pages=100 --output=output.jsonl` crawls, writes the documents and a failure log atomically, and prints a JSON run summary. `uv run analyze-output output.jsonl` prints collection statistics (add `--json` for machine-readable output). `uv run pytest` runs 188 offline tests.
 - A full crawl of books.toscrape.com (defaults, `--max-pages=5000`) took ~10 minutes: 1,194 pages fetched, 1,000 books saved (all of them), 194 listing pages followed, 0 failures, no URL fetched twice.
 - The pipeline was hardened against a hostile local test server (off-site redirects, redirect loops, gzip bombs, drip-fed bodies, binary bodies without a content type, wrong charsets, control characters, canonical hijacking, 50k-level nesting, Ctrl-C, unwritable outputs). Each case has a regression test.
-- A `Dockerfile` exists (entry point `scrape-site`, output in the `/data` volume) but has not been built yet because the Docker daemon wasn't running.
+- The `Dockerfile` (entry point `scrape-site`, output in the `/data` volume) builds a 359 MB image and was verified on Docker Desktop for macOS: a 5-page crawl wrote to a bind-mounted folder, and `analyze-output` ran in the container with `--entrypoint analyze-output`. On Linux a bind-mounted folder may not be writable by the container's `scraper` user; the up-front path check reports that before crawling, and `--user "$(id -u):$(id -g)"` fixes it.
 - Not built yet: README.
 - Dependencies: `httpx`, `beautifulsoup4`, `lxml`, `pydantic`. Dev: `ruff`, `pytest`.
 - `README.md` is empty and is a required deliverable.
@@ -201,7 +201,7 @@ Known weaknesses of the generic path, which on books.toscrape.com only runs as a
 Cleaning: strip tags, decode entities, normalize whitespace (collapse runs, keep paragraph breaks as single newlines), drop empty or boilerplate lines. Never output raw HTML in `body_text`.
 
 - `html_to_text` walks the tree once with an explicit stack, skipping noise subtrees, instead of copying and mutating it; the old approach was quadratic in nesting depth (20k nested `div`s: 7.3 s, now 0.03 s).
-- Control characters, zero-width characters, the soft hyphen and bidirectional overrides are removed (`INVISIBLE_CHARACTER_RANGES`). They are invisible to readers but can hide or reorder text for a model. lxml turns NUL bytes into `U+FFFD`, which is kept as a sign of corrupt input.
+- Control characters, zero-width characters, the soft hyphen and bidirectional overrides are removed (`INVISIBLE_CHARACTER_RANGES`). They are invisible to readers but can hide or reorder text for a model. They are also removed from the decoded markup before parsing, because lxml turns NUL bytes into `U+FFFD`; a `U+FFFD` in the output therefore only marks bytes that could not be decoded.
 - Bytes are decoded with `UnicodeDammit`, which tries the declared charset strictly and falls back to the `<meta charset>` and then detection. Passing the charset to lxml directly let it decode invalid bytes into `U+FFFD`.
 
 URL filters on books.toscrape.com: book URLs (`/catalogue/<slug>/`) carry no category, so `--include` cannot select a category's books; `--exclude 'page-\d+'` (skip pagination) is the realistic example. Filters are meant for sites with meaningful paths such as `/docs/`.
@@ -245,7 +245,7 @@ One JSON object per line. Every document has every field; use `null` for unknown
 - **Pydantic for every data model** (required): the output `Document`, `Settings`, failure records, data read back from previous output, and the values passed between stages (`FetchResult`, `Extraction`, `ParsedPage`). Don't use dataclasses, `NamedTuple` or plain dicts for structured data. Models live in `models/` (`Settings` in `config/settings.py`). Use `model_config = ConfigDict(frozen=True, extra="forbid")`, and on models that are written to disk put constraints and descriptions in `Field(...)` so the generated JSON Schema is informative.
 - Small, pure functions for parsing and transforming so they can be unit-tested with HTML fixtures.
 - Use the `logging` module, not `print`, except for the final CLI summary.
-- **No comments or docstrings.** Code must be readable on its own: use descriptive names (`url_after_redirects`, `removed_with_ancestor`), extract small well-named helpers (`_strip_index_filename`, `_is_explicitly_not_html`), and name intermediate values instead of explaining them. If something seems to need a comment, rename or restructure it. The *why* behind heuristics and site quirks belongs in this file and the README. The one exception is `Field(description=...)` on Pydantic models written to disk, because it generates the JSON Schema.
+- Use descriptive names (`url_after_redirects`, `canonical_is_another_page`), extract small well-named helpers (`_strip_index_filename`, `_is_explicitly_not_html`), and name intermediate values. Put constraints and descriptions in `Field(description=...)` on Pydantic models written to disk, because they generate the JSON Schema.
 - No hardcoded site values in the crawler loop. Delays, timeouts, retry counts, limits and filters come from configuration with sensible defaults.
 - Dependencies stay minimal and are justified in the README.
 
@@ -267,6 +267,6 @@ One JSON object per line. Every document has every field; use `null` for unknown
 - [x] Bonus: unit tests
 - [x] Bonus: configurable URL filters (`--include` / `--exclude`)
 - [x] Bonus: analytics (`analyze-output`: doc count, length stats, language / content type / depth / tag distribution, duplicates, failures)
-- [ ] Bonus: Dockerfile, written but not yet built and run
+- [x] Bonus: Dockerfile, built and run
 
 Future Work ideas worth keeping for the README: incremental crawls with `ETag` / `Last-Modified`, robots.txt support, scheduling, monitoring and alerting, near-duplicate detection (MinHash/SimHash) and dedup across sources, chunking for RAG, JS rendering for dynamic sites.

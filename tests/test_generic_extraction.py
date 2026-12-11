@@ -80,3 +80,12 @@ def test_charset_that_cannot_decode_the_page_is_ignored(
     )
 
     assert page.content.body_text == "café naïve £5"
+
+
+def test_nul_bytes_are_removed_instead_of_becoming_replacement_characters(
+    generic_page: FetchResult,
+) -> None:
+    html = b"<html><body><main><p>nul\x00here</p></main></body></html>"
+    page = parse_page(generic_page.model_copy(update={"content": html}))
+
+    assert page.content.body_text == "nulhere"

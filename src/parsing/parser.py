@@ -10,7 +10,7 @@ from ..models.page import ParsedPage
 from ..urls import normalize_url, try_normalize_url
 from .extraction import extract_generic
 from .sites import SITE_EXTRACTORS
-from .text import attr
+from .text import attr, remove_invisible_characters
 
 _CONTENT_LANGUAGE = re.compile("^content-language$", re.IGNORECASE)
 
@@ -44,7 +44,8 @@ def _document_base_url(soup: BeautifulSoup, page_url: str) -> str:
 def parse_html(raw_html: bytes, declared_charset: str | None) -> BeautifulSoup:
     trusted_charsets = [declared_charset] if declared_charset else []
     decoded = UnicodeDammit(raw_html, known_definite_encodings=trusted_charsets, is_html=True)
-    return BeautifulSoup(decoded.unicode_markup or "", HTML_PARSER)
+    markup = remove_invisible_characters(decoded.unicode_markup or "")
+    return BeautifulSoup(markup, HTML_PARSER)
 
 
 def find_canonical_url(soup: BeautifulSoup, page_url: str) -> str:

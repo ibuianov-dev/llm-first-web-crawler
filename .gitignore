@@ -13,3 +13,6 @@ wheels/
 .pytest_cache/
 .ruff_cache/
 *.tmp
+
+*.jsonl
+data/
