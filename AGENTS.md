@@ -20,10 +20,10 @@ Scope is deliberately small. This is not a framework or a distributed crawler: i
 
 ## Current state
 
-- Package skeleton only, created with `uv init --package`: `src/llm_first_web_crawler/__init__.py`.
+- `uv run scrape-page <url>` scrapes **one page** and prints a document as JSON. URL normalization, the extraction fallback chain, page classification and the Pydantic `Document` work. Not built yet: retries, rate limiting, link extraction, file output, the crawler loop, tests.
+- Dependencies: `httpx`, `beautifulsoup4`, `lxml`, `pydantic`.
 - `README.md` is empty and is a required deliverable.
-- `pyproject.toml` lists `requests`, a leftover. The plan is `httpx` (see decisions below).
-- No tests, no modules, no CLI yet. The user will decide the file layout; don't create directories or restructure the package unless asked.
+- The module layout below is agreed. Add new modules in the same style; don't reorganize it without asking.
 
 ## Tooling
 
@@ -86,12 +86,53 @@ Important details that are easy to get wrong:
 
 Keep these responsibilities separate. The assignment explicitly grades separation of fetching, parsing and transforming. Each should be testable without the network.
 
-- **Fetcher**: HTTP only. Rate limiting, timeouts, retries, status handling. Returns the final URL, status, headers and HTML, or a failure record. Knows nothing about HTML structure.
-- **Parser**: pure functions over HTML. Link extraction, page classification (content vs listing vs skip), main-content and metadata extraction. Site-specific selectors live here, isolated so another site can be added.
-- **Transformer**: pure functions over extracted data. Text cleaning, whitespace normalization, hashing, language detection, counts, building the final document object.
-- **Storage**: reading existing output, writing JSONL atomically, writing the failure log.
-- **Crawler**: the BFS loop that wires the above together. Holds the queue, `seen_urls`, content hashes and counters.
-- **CLI**: parses arguments, configures logging, runs the crawler, prints a run summary.
+Layout of the `src/` package (the import name is `src`, e.g. `from src.parsing.parser import parse_page`). Code is split three ways: **configuration** (values), **models** (data types) and **logic** (functions). Each kind lives in its own place:
+
+```text
+cli.py                       argument parsing, logging, running, printing; entry point for `scrape-page`
+urls.py                      normalize_url; link filtering will go here too
+config/                      VALUES ONLY, no logic
+    settings.py              Settings (Pydantic): runtime values a user can change per run (timeout, user agent; later delay, max pages, filters)
+    http.py                  HTML media types, Accept header, redirect policy
+    urls.py                  allowed schemes, default ports, tracking params, index filenames
+    extraction.py            HTML parser backend, noise/block/boilerplate tag lists, main-container and listing selectors, extraction method labels
+    enrichment.py            reading speed and rounding for derived signals
+    cli.py                   log format, JSON indent
+    sites/
+        books_toscrape.py    hostname, every CSS selector, table row labels, rating and currency maps
+models/                      DATA TYPES ONLY (Pydantic), no logic
+    fetch.py                 FetchResult, FetchError
+    page.py                  Extraction, ParsedPage
+    document.py              Document, ContentType, SCHEMA_VERSION, field patterns: the output contract and source of the JSON Schema file
+fetching/
+    fetcher.py               create_client, fetch_page. Rate limiting and retries go here. Knows nothing about HTML.
+parsing/
+    parser.py                parse_page: picks the site or generic extractor, adds page-level facts (canonical URL, language). Link extraction will go here.
+    extraction.py            generic fallback extraction, title, page classification
+    text.py                  string and HTML-to-text cleaning
+    sites/
+        __init__.py          SiteExtractor type and the SITE_EXTRACTORS registry, keyed by each site's configured hostname
+        books_toscrape.py    extraction logic for the site; reads all selectors from config/sites/books_toscrape.py
+transforming/
+    transformer.py           build_document: counts, hashes, enrichment into a Document
+```
+
+**Where things go** (the user asked for this split, following SOLID: each module has one reason to change):
+
+- A constant, selector, label, threshold, tag list or lookup table goes in `config/`, in the module for its concern. Logic modules don't define module-level constants; the only exception is a value *derived* from config, such as a regex compiled from a config list (`text.py` does this).
+- Values a user can change per run go in `Settings`, are validated by Pydantic and are passed into logic as an argument (`create_client(settings)`), not imported as globals.
+- Every data type, including exceptions that carry data, goes in `models/`.
+- A site's markup change should only require editing `config/sites/<site>.py`. Adding a site means a config module, an extractor module in `parsing/sites/`, and one registry entry; no other code changes.
+- Don't create a catch-all `constants.py`, `utils.py` or `helpers.py`; group by concern.
+
+Import rules, so there are no cycles:
+
+- `config/` imports nothing from the project except `config` itself. `models/` imports only `models` and `config`.
+- Logic imports `config` and `models`. Stages depend in pipeline order: `fetching` → `parsing` → `transforming`; a stage never imports a later one.
+- Modules in `parsing/sites/` import `extraction`, `text`, `urls`, `config` and `models`, never `parser`.
+- Only `cli` (and later the crawler) wires the stages together.
+
+Still to add: **`storage/`** (reading existing output, atomic JSONL writes, failure log) and **`crawling/`** (the BFS loop holding the queue, `seen_urls`, content hashes and counters), each with its values in `config/` and its types in `models/`. The CLI will then run the crawler and print a run summary.
 
 ## URL normalization
 
@@ -116,9 +157,14 @@ Cleaning: strip tags, decode entities, normalize whitespace (collapse runs, keep
 
 On books.toscrape.com: book pages are the content; category and paginated listing pages are for discovery. Useful structured fields: title, description, category (from breadcrumbs), price, availability, star rating, UPC, number of reviews.
 
+- A book's `body_text` is its description only. Price, rating, stock and so on go in `metadata`, so embeddings see prose and filters see structured values.
+- Every description starts with a ~375-character teaser cut off mid-word, then repeats the full text, and ends with a literal "...more". Both are stripped; otherwise word counts double.
+- Listing pages are recognized by `article.product_pod`. A category can contain a single card, so the generic "one `<article>` means an article" rule must not run on this site.
+- The server sends `Content-Type: text/html` without a charset. Parse the raw bytes so the `<meta charset>` is used; decoding as Latin-1 turns `£` into `Â£`.
+
 ## Document schema (draft)
 
-One JSON object per line. Every document has every field; use `null` for unknown values rather than omitting keys. Publish the final version as a JSON Schema file and in the README.
+One JSON object per line. Every document has every field; use `null` for unknown values rather than omitting keys. The Pydantic `Document` in `models/document.py` is the source of truth: generate the JSON Schema file from `Document.model_json_schema()` rather than writing it by hand, and keep this table and the README in sync with it. `content_type` is one of `product_page`, `article`, `listing`, `page`.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -141,10 +187,11 @@ One JSON object per line. Every document has every field; use `null` for unknown
 
 ## Code conventions
 
-- Type hints everywhere; dataclasses (or Pydantic, if the user adds it) for documents, fetch results and failure records.
+- Type hints everywhere.
+- **Pydantic for every data model** (required): the output `Document`, `Settings`, failure records, data read back from previous output, and the values passed between stages (`FetchResult`, `Extraction`, `ParsedPage`). Don't use dataclasses, `NamedTuple` or plain dicts for structured data. Models live in `models/` (`Settings` in `config/settings.py`). Use `model_config = ConfigDict(frozen=True, extra="forbid")`, and on models that are written to disk put constraints and descriptions in `Field(...)` so the generated JSON Schema is informative.
 - Small, pure functions for parsing and transforming so they can be unit-tested with HTML fixtures.
 - Use the `logging` module, not `print`, except for the final CLI summary.
-- Docstrings and comments explain *why* a heuristic exists, not what the code does line by line.
+- **No comments or docstrings.** Code must be readable on its own: use descriptive names (`url_after_redirects`, `removed_with_ancestor`), extract small well-named helpers (`_strip_index_filename`, `_is_explicitly_not_html`), and name intermediate values instead of explaining them. If something seems to need a comment, rename or restructure it. The *why* behind heuristics and site quirks belongs in this file and the README. The one exception is `Field(description=...)` on Pydantic models written to disk, because it generates the JSON Schema.
 - No hardcoded site values in the crawler loop. Delays, timeouts, retry counts, limits and filters come from configuration with sensible defaults.
 - Dependencies stay minimal and are justified in the README.
 

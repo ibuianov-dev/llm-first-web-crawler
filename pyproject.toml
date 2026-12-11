@@ -8,12 +8,27 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "requests>=2.34.2",
+    "beautifulsoup4>=4.15.0",
+    "httpx>=0.29.0",
+    "lxml>=6.2.1",
+    "pydantic>=2.14.4",
 ]
 
 [project.scripts]
-llm-first-web-crawler = "llm_first_web_crawler:main"
+scrape-page = "src.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "src"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 100
