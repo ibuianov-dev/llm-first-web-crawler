@@ -76,7 +76,6 @@ Before building the whole crawler I decided to first make it work for just one p
 - **bs4 vs selectolax**. selectolax is faster but parsing a book page takes ~2ms while the delay between requests is way longer so speed doesnt matter here. bs4 also detects the encoding from raw bytes which turned out to be important.
 - **Pydantic**. Every data model is pydantic. The Document model is the single source of truth for the schema and the JSON Schema file is generated from it (`uv run export-schema`) so they can't drift apart.
 - **Structure**. Code is split into config (values only), models (data types only) and logic (fetching, parsing, transforming) following SOLID. If the site changes its markup only the site config file changes, and adding a new site is a config file + extractor + one registry entry.
-- **No comments**. The code should be readable thru naming and small functions. The reasoning behind the heuristics lives in AGENTS.md and will go to the README.
 - **Site quirks**. Every book description starts with a ~375 char teaser and then repeats the full text and ends with "...more" so without stripping it the word count doubles. About 1% of teasers differ in whitespace ("Six ,the" vs "Six , the") so the check ignores whitespace. The server doesnt send a charset so £ turns into Â£ unless the parser gets raw bytes. One category has a single book so listing pages are detected by the book card class instead of the "one `<article>`" rule.
 - **Body vs metadata**. For a book body_text is only the description, price/rating/stock/category go to a typed BookMetadata model and the category also goes into tags. Embeddings get prose and filters get structured values.
 - **Empty descriptions**. Some books have no description so they all share the same content hash. I keep them because the metadata is still useful but the crawler dedup has to skip empty bodies.
@@ -84,3 +83,13 @@ Before building the whole crawler I decided to first make it work for just one p
 - **Tests**. 61 tests running offline on saved html fixtures, including one that breaks the site selectors on purpose to check the generic fallback takes over.
 
 Next step is link extraction and then the actual crawler.
+
+### Crawler & Storage
+With one page working the rest was wrapping it into a BFS loop and writing the results to files. `uv run scrape-site --start-url=https://books.toscrape.com/ --max-pages=100 --output=output.jsonl` now runs the whole pipeline.
+- **Politeness**. A few async workers (2 by default) share one global rate limiter so every request, retries included, is at least 0.5s apart. Timeouts, network errors, 429 and 5xx are retried with exponential backoff, other 4xx fail right away and go to the failure log.
+- **What gets saved**. Links are taken from the raw html before cleaning, otherwise nav and sidebar links would get lost. Listing pages are only followed for links and never saved. A page isn't saved if its canonical url or its (non empty) content was already saved this run, and redirect targets are marked as seen so they're not fetched twice. `--max-pages` counts saved documents, `--max-depth` is optional.
+- **Limits**. Every run is bounded unless you explicitly ask otherwise. Besides `--max-pages` (default 100) there's `--max-fetches` (default 1000) which counts every visited url, saved or not. Without it a site full of listing pages or endless pagination would never save anything and never stop. Crawling everything has to be asked for with `--no-limit`, and the run summary says which limit stopped the run.
+- **Re-runs**. Every run writes a completely new file instead of merging with the old one. The write is atomic (tmp file + `os.replace`) so a crash never leaves a half-written output, and a run with zero documents doesn't touch the old file. Since ids are hashes of normalized urls, running twice gives the same records and no duplicates. Failures go to a separate `output.failures.jsonl`.
+- **Full run**. Crawled the whole site in ~10 minutes: 1194 pages fetched, all 1000 books saved, 194 listing pages followed, 0 failures, no url fetched twice. One thing I noticed is that some descriptions have glued words ("treetopDon't") but that's in the site's html itself, so I left it as is.
+
+Next step is the README and the bonus tasks (url filters, analytics, Dockerfile).

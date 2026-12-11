@@ -1,6 +1,16 @@
+from pathlib import PurePosixPath
 from urllib.parse import SplitResult, parse_qsl, urlencode, urljoin, urlsplit
 
-from .config.urls import DEFAULT_PORTS, INDEX_FILENAMES, TRACKING_PARAM_PREFIXES, TRACKING_PARAMS
+from .config.urls import (
+    ALLOWED_SCHEMES,
+    DEFAULT_PORTS,
+    INDEX_FILENAMES,
+    NON_CONTENT_PATH_SEGMENTS,
+    NON_HTML_EXTENSIONS,
+    SEARCH_QUERY_PARAMS,
+    TRACKING_PARAM_PREFIXES,
+    TRACKING_PARAMS,
+)
 
 
 def normalize_url(url: str, base_url: str | None = None) -> str:
@@ -21,6 +31,26 @@ def try_normalize_url(url: str, base_url: str | None = None) -> str | None:
         return normalize_url(url, base_url)
     except ValueError:
         return None
+
+
+def is_crawlable(url: str, allowed_host: str) -> bool:
+    parts = urlsplit(url)
+    return (
+        parts.scheme in ALLOWED_SCHEMES
+        and parts.hostname == allowed_host
+        and not _points_to_non_html_file(parts.path)
+        and not _is_non_content_page(parts)
+    )
+
+
+def _points_to_non_html_file(path: str) -> bool:
+    return PurePosixPath(path).suffix.lower() in NON_HTML_EXTENSIONS
+
+
+def _is_non_content_page(parts: SplitResult) -> bool:
+    segment_names = {PurePosixPath(segment).stem.lower() for segment in parts.path.split("/")}
+    query_keys = {key.lower() for key, _ in parse_qsl(parts.query, keep_blank_values=True)}
+    return bool(segment_names & NON_CONTENT_PATH_SEGMENTS or query_keys & SEARCH_QUERY_PARAMS)
 
 
 def _netloc_without_default_port(parts: SplitResult, scheme: str) -> str:

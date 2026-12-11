@@ -16,6 +16,7 @@ dependencies = [
 
 [project.scripts]
 scrape-page = "src.cli:main"
+scrape-site = "src.cli:scrape_site_main"
 export-schema = "src.cli:export_schema"
 
 [build-system]

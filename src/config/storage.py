@@ -1,0 +1,3 @@
+FILE_ENCODING = "utf-8"
+TEMPORARY_FILE_SUFFIX = ".tmp"
+FAILURE_LOG_SUFFIX = ".failures.jsonl"

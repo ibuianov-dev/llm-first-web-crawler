@@ -24,6 +24,7 @@ def make_page(url: str, body: str) -> ParsedPage:
             tags=[],
             metadata=None,
         ),
+        links=[],
     )
 
 

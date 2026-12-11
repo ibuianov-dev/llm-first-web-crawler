@@ -21,3 +21,4 @@ class ParsedPage(BaseModel):
     canonical_url: str
     language: str | None
     content: Extraction
+    links: list[str]

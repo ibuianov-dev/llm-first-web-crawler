@@ -1,6 +1,9 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
+
+FetchErrorType = Literal["timeout", "network_error", "http_error", "not_html"]
 
 
 class FetchResult(BaseModel):
@@ -15,8 +18,16 @@ class FetchResult(BaseModel):
 
 
 class FetchError(Exception):
-    def __init__(self, url: str, reason: str, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        url: str,
+        error_type: FetchErrorType,
+        reason: str,
+        status_code: int | None = None,
+    ) -> None:
         super().__init__(f"{reason}: {url}")
         self.url = url
+        self.error_type = error_type
         self.reason = reason
         self.status_code = status_code
+        self.attempts = 1

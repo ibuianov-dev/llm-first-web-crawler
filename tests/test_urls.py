@@ -1,6 +1,6 @@
 import pytest
 
-from src.urls import normalize_url, try_normalize_url
+from src.urls import is_crawlable, normalize_url, try_normalize_url
 
 
 @pytest.mark.parametrize(
@@ -50,3 +50,41 @@ def test_malformed_urls_raise_value_error_or_return_none(url: str) -> None:
 
 def test_try_normalize_url_normalizes_valid_urls() -> None:
     assert try_normalize_url("../a/index.html", base_url="https://x.com/b/c") == "https://x.com/a/"
+
+
+HOST = "books.toscrape.com"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://books.toscrape.com/",
+        "https://books.toscrape.com/catalogue/a-light-in-the-attic_1000/",
+        "https://books.toscrape.com/catalogue/category/books/crime_51/page-2.html",
+        "http://books.toscrape.com/catalogue/the-search-for-wondla_123/",
+    ],
+)
+def test_same_site_html_pages_are_crawlable(url: str) -> None:
+    assert is_crawlable(url, HOST)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://quotes.toscrape.com/",
+        "https://sub.books.toscrape.com/",
+        "mailto:someone@books.toscrape.com",
+        "javascript:void(0)",
+        "ftp://books.toscrape.com/file",
+        "https://books.toscrape.com/media/cache/cover.jpg",
+        "https://books.toscrape.com/static/oscar/css/styles.CSS",
+        "https://books.toscrape.com/docs/manual.pdf",
+        "https://books.toscrape.com/accounts/login/",
+        "https://books.toscrape.com/basket/",
+        "https://books.toscrape.com/search/?q=poetry",
+        "https://books.toscrape.com/catalogue/?q=poetry",
+        "https://books.toscrape.com/login.php",
+    ],
+)
+def test_other_sites_assets_and_non_content_pages_are_not_crawlable(url: str) -> None:
+    assert not is_crawlable(url, HOST)

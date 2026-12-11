@@ -1,5 +1,5 @@
 import re
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -18,13 +18,27 @@ _CONTENT_LANGUAGE = re.compile("^content-language$", re.IGNORECASE)
 def parse_page(fetched: FetchResult) -> ParsedPage:
     page_url = fetched.url_after_redirects
     soup = parse_html(fetched.content, fetched.declared_charset)
+    links = extract_links(soup, page_url)
     site_extractor = SITE_EXTRACTORS.get(urlsplit(page_url).hostname or "")
     site_extraction = site_extractor(soup, page_url) if site_extractor else None
     return ParsedPage(
         canonical_url=find_canonical_url(soup, page_url),
         language=declared_language(soup),
         content=site_extraction or extract_generic(soup),
+        links=links,
     )
+
+
+def extract_links(soup: BeautifulSoup, page_url: str) -> list[str]:
+    base_url = _document_base_url(soup, page_url)
+    hrefs = (attr(anchor, "href") for anchor in soup.find_all("a", href=True))
+    links = (try_normalize_url(href, base_url=base_url) for href in hrefs if href)
+    return list(dict.fromkeys(link for link in links if link))
+
+
+def _document_base_url(soup: BeautifulSoup, page_url: str) -> str:
+    base_href = attr(soup.find("base", href=True), "href")
+    return urljoin(page_url, base_href) if base_href else page_url
 
 
 def parse_html(raw_html: bytes, declared_charset: str | None) -> BeautifulSoup:
