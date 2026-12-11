@@ -7,7 +7,7 @@ from ..config.extraction import HTML_PARSER
 from ..models.document import ISO_639_1_PATTERN
 from ..models.fetch import FetchResult
 from ..models.page import ParsedPage
-from ..urls import normalize_url
+from ..urls import normalize_url, try_normalize_url
 from .extraction import extract_generic
 from .sites import SITE_EXTRACTORS
 from .text import attr
@@ -36,7 +36,9 @@ def find_canonical_url(soup: BeautifulSoup, page_url: str) -> str:
     href = attr(soup.find("link", rel="canonical"), "href")
     if not href:
         return url
-    canonical = normalize_url(href, base_url=page_url)
+    canonical = try_normalize_url(href, base_url=page_url)
+    if canonical is None:
+        return url
     is_same_site = urlsplit(canonical).hostname == urlsplit(url).hostname
     return canonical if is_same_site else url
 

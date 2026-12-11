@@ -47,13 +47,17 @@ def html_to_text(node: Tag) -> str:
 
 
 def remove_repeated_teaser(text: str, probe_length: int = TEASER_PROBE_LENGTH) -> str:
-    if len(text) < probe_length * 2:
+    original_positions = [index for index, char in enumerate(text) if not char.isspace()]
+    compact = "".join(text[index] for index in original_positions)
+    if len(compact) < probe_length * 2:
         return text
-    full_text_start = text.find(text[:probe_length], 1)
-    if full_text_start == -1:
+    repeat_start = compact.find(compact[:probe_length], 1)
+    if repeat_start == -1:
         return text
-    teaser, full_text = text[:full_text_start].strip(), text[full_text_start:]
-    return full_text if full_text.startswith(teaser) else text
+    teaser = compact[:repeat_start]
+    if not compact[repeat_start:].startswith(teaser):
+        return text
+    return text[original_positions[repeat_start] :]
 
 
 def _remove_noise(node: Tag) -> None:

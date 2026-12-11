@@ -70,3 +70,17 @@ write documents atomically
 
 Also added a visualized version:
 ![system design](/simple-system-design.svg)
+
+### One Page Implementation
+Before building the whole crawler I decided to first make it work for just one page and get the fetch -> parse -> transform path right, since everything else (BFS loop, storage, retries) builds on top of it.
+- **bs4 vs selectolax**. selectolax is faster but parsing a book page takes ~2ms while the delay between requests is way longer so speed doesnt matter here. bs4 also detects the encoding from raw bytes which turned out to be important.
+- **Pydantic**. Every data model is pydantic. The Document model is the single source of truth for the schema and the JSON Schema file is generated from it (`uv run export-schema`) so they can't drift apart.
+- **Structure**. Code is split into config (values only), models (data types only) and logic (fetching, parsing, transforming) following SOLID. If the site changes its markup only the site config file changes, and adding a new site is a config file + extractor + one registry entry.
+- **No comments**. The code should be readable thru naming and small functions. The reasoning behind the heuristics lives in AGENTS.md and will go to the README.
+- **Site quirks**. Every book description starts with a ~375 char teaser and then repeats the full text and ends with "...more" so without stripping it the word count doubles. About 1% of teasers differ in whitespace ("Six ,the" vs "Six , the") so the check ignores whitespace. The server doesnt send a charset so £ turns into Â£ unless the parser gets raw bytes. One category has a single book so listing pages are detected by the book card class instead of the "one `<article>`" rule.
+- **Body vs metadata**. For a book body_text is only the description, price/rating/stock/category go to a typed BookMetadata model and the category also goes into tags. Embeddings get prose and filters get structured values.
+- **Empty descriptions**. Some books have no description so they all share the same content hash. I keep them because the metadata is still useful but the crawler dedup has to skip empty bodies.
+- **Language**. Only what the page declares in `<html lang>`. Simple heuristic but enough for this site.
+- **Tests**. 61 tests running offline on saved html fixtures, including one that breaks the site selectors on purpose to check the generic fallback takes over.
+
+Next step is link extraction and then the actual crawler.

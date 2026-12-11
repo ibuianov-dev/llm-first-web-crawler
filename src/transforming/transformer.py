@@ -25,6 +25,7 @@ def build_document(page: ParsedPage, fetched_at: datetime, crawl_depth: int = 0)
         source_domain=urlsplit(page.canonical_url).hostname or "",
         crawl_depth=crawl_depth,
         extraction_method=page.content.extraction_method,
+        tags=page.content.tags,
         metadata=page.content.metadata,
     )
 

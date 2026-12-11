@@ -1,0 +1,302 @@
+{
+  "$defs": {
+    "BookMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "book",
+          "default": "book",
+          "description": "Which metadata model this is.",
+          "title": "Kind",
+          "type": "string"
+        },
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Category from the breadcrumbs.",
+          "title": "Category"
+        },
+        "upc": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Universal Product Code.",
+          "title": "Upc"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Price including tax.",
+          "title": "Price"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "ISO 4217 code.",
+          "title": "Currency"
+        },
+        "availability": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Availability text as shown on the page.",
+          "title": "Availability"
+        },
+        "in_stock": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether the book is in stock.",
+          "title": "In Stock"
+        },
+        "stock_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Copies available.",
+          "title": "Stock Count"
+        },
+        "rating": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Star rating, 1 to 5.",
+          "title": "Rating"
+        },
+        "review_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Number of customer reviews.",
+          "title": "Review Count"
+        },
+        "image_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absolute URL of the cover image.",
+          "title": "Image Url"
+        }
+      },
+      "required": [
+        "category",
+        "upc",
+        "price",
+        "currency",
+        "availability",
+        "in_stock",
+        "stock_count",
+        "rating",
+        "review_count",
+        "image_url"
+      ],
+      "title": "BookMetadata",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "SHA-256 of the normalized URL. Stable across runs.",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "url": {
+      "description": "Normalized canonical URL.",
+      "title": "Url",
+      "type": "string"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Page or product title.",
+      "title": "Title"
+    },
+    "body_text": {
+      "description": "Cleaned main content, one line per block.",
+      "title": "Body Text",
+      "type": "string"
+    },
+    "content_type": {
+      "description": "Kind of page, for filtering.",
+      "enum": [
+        "product_page",
+        "article",
+        "listing",
+        "page"
+      ],
+      "title": "Content Type",
+      "type": "string"
+    },
+    "language": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z]{2}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "ISO 639-1 code the page declares.",
+      "title": "Language"
+    },
+    "word_count": {
+      "description": "Words in body_text.",
+      "minimum": 0,
+      "title": "Word Count",
+      "type": "integer"
+    },
+    "char_count": {
+      "description": "Characters in body_text.",
+      "minimum": 0,
+      "title": "Char Count",
+      "type": "integer"
+    },
+    "reading_time_minutes": {
+      "description": "Estimated from word_count.",
+      "minimum": 0,
+      "title": "Reading Time Minutes",
+      "type": "number"
+    },
+    "content_hash": {
+      "description": "SHA-256 of body_text, for duplicate and change detection.",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "fetched_at": {
+      "description": "When the page was fetched, in UTC.",
+      "format": "date-time",
+      "title": "Fetched At",
+      "type": "string"
+    },
+    "source_domain": {
+      "description": "Host the page was crawled from.",
+      "title": "Source Domain",
+      "type": "string"
+    },
+    "crawl_depth": {
+      "description": "BFS distance from the seed URL.",
+      "minimum": 0,
+      "title": "Crawl Depth",
+      "type": "integer"
+    },
+    "extraction_method": {
+      "description": "Which extraction strategy produced body_text.",
+      "title": "Extraction Method",
+      "type": "string"
+    },
+    "tags": {
+      "description": "Topic labels for filtering, e.g. the book category.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "metadata": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BookMetadata"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Structured fields from a site extractor; null for generic extraction."
+    },
+    "schema_version": {
+      "default": "0.2.0",
+      "description": "Bumped when the schema changes.",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "url",
+    "title",
+    "body_text",
+    "content_type",
+    "language",
+    "word_count",
+    "char_count",
+    "reading_time_minutes",
+    "content_hash",
+    "fetched_at",
+    "source_domain",
+    "crawl_depth",
+    "extraction_method",
+    "tags",
+    "metadata"
+  ],
+  "title": "Document",
+  "type": "object"
+}

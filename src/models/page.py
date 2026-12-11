@@ -1,8 +1,7 @@
-from typing import Any
-
 from pydantic import BaseModel, ConfigDict
 
 from .document import ContentType
+from .metadata import SiteMetadata
 
 
 class Extraction(BaseModel):
@@ -12,7 +11,8 @@ class Extraction(BaseModel):
     body_text: str
     content_type: ContentType
     extraction_method: str
-    metadata: dict[str, Any]
+    tags: list[str]
+    metadata: SiteMetadata | None
 
 
 class ParsedPage(BaseModel):

@@ -16,6 +16,13 @@ def normalize_url(url: str, base_url: str | None = None) -> str:
     ).geturl()
 
 
+def try_normalize_url(url: str, base_url: str | None = None) -> str | None:
+    try:
+        return normalize_url(url, base_url)
+    except ValueError:
+        return None
+
+
 def _netloc_without_default_port(parts: SplitResult, scheme: str) -> str:
     host = (parts.hostname or "").lower()
     if parts.port in (None, DEFAULT_PORTS.get(scheme)):

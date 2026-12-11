@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 
 import httpx
@@ -5,6 +6,8 @@ import httpx
 from ..config.http import ACCEPT_HEADER, FOLLOW_REDIRECTS, HTML_MEDIA_TYPES
 from ..config.settings import Settings
 from ..models.fetch import FetchError, FetchResult
+
+logger = logging.getLogger(__name__)
 
 
 def create_client(settings: Settings) -> httpx.AsyncClient:
@@ -23,6 +26,7 @@ async def fetch_page(client: httpx.AsyncClient, url: str) -> FetchResult:
     except httpx.HTTPError as exc:
         raise FetchError(url, f"network error ({type(exc).__name__})") from exc
 
+    logger.info("GET %s -> %d", url, response.status_code)
     if response.is_error:
         raise FetchError(url, f"HTTP {response.status_code}", response.status_code)
 

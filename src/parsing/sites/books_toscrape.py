@@ -3,8 +3,9 @@ import re
 from bs4 import BeautifulSoup, Tag
 
 from ...config.sites import books_toscrape as cfg
+from ...models.metadata import BookMetadata
 from ...models.page import Extraction
-from ...urls import normalize_url
+from ...urls import try_normalize_url
 from ..extraction import extract_title
 from ..text import attr, collapse_whitespace, html_to_text, node_text, remove_repeated_teaser
 
@@ -24,7 +25,8 @@ def _extract_listing(soup: BeautifulSoup) -> Extraction:
         body_text=html_to_text(container),
         content_type="listing",
         extraction_method=cfg.EXTRACTION_METHOD,
-        metadata={},
+        tags=[],
+        metadata=None,
     )
 
 
@@ -37,24 +39,26 @@ def _extract_book(soup: BeautifulSoup, product: Tag, page_url: str) -> Extractio
         product.select_one(cfg.AVAILABILITY_SELECTOR)
     )
     image_src = attr(product.select_one(cfg.IMAGE_SELECTOR), "src")
+    category = _category(soup)
 
     return Extraction(
         title=node_text(product.select_one(cfg.TITLE_SELECTOR)) or extract_title(soup),
         body_text=_book_description(product),
         content_type="product_page",
         extraction_method=cfg.EXTRACTION_METHOD,
-        metadata={
-            "category": _category(soup),
-            "upc": product_info.get(cfg.PRODUCT_INFO_UPC),
-            "price": _parse_amount(price),
-            "currency": cfg.CURRENCY_SYMBOLS.get(price[0]) if price else None,
-            "availability": availability,
-            "in_stock": _is_in_stock(availability),
-            "stock_count": _parse_int(availability),
-            "rating": _parse_rating(product.select_one(cfg.RATING_SELECTOR)),
-            "review_count": _parse_int(product_info.get(cfg.PRODUCT_INFO_REVIEW_COUNT)),
-            "image_url": normalize_url(image_src, base_url=page_url) if image_src else None,
-        },
+        tags=[category] if category else [],
+        metadata=BookMetadata(
+            category=category,
+            upc=product_info.get(cfg.PRODUCT_INFO_UPC),
+            price=_parse_amount(price),
+            currency=cfg.CURRENCY_SYMBOLS.get(price[0]) if price else None,
+            availability=availability,
+            in_stock=_is_in_stock(availability),
+            stock_count=_parse_int(availability),
+            rating=_parse_rating(product.select_one(cfg.RATING_SELECTOR)),
+            review_count=_parse_int(product_info.get(cfg.PRODUCT_INFO_REVIEW_COUNT)),
+            image_url=try_normalize_url(image_src, base_url=page_url) if image_src else None,
+        ),
     )
 
 

@@ -1,10 +1,14 @@
 import argparse
 import asyncio
+import json
 import logging
 import sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
-from .config.cli import JSON_INDENT, LOG_FORMAT
+from pydantic import ValidationError
+
+from .config.cli import JSON_INDENT, LOG_FORMAT, QUIET_LOGGERS, SCHEMA_OUTPUT_PATH
 from .config.settings import Settings
 from .config.urls import ALLOWED_SCHEMES
 from .fetching.fetcher import create_client, fetch_page
@@ -35,10 +39,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if urlsplit(args.url).scheme not in ALLOWED_SCHEMES:
         parser.error(f"url scheme must be one of: {', '.join(ALLOWED_SCHEMES)}")
-
-    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     try:
-        document = asyncio.run(scrape_page(args.url, Settings(timeout_seconds=args.timeout)))
+        settings = Settings(timeout_seconds=args.timeout)
+    except ValidationError as exc:
+        parser.error(_first_validation_message(exc))
+
+    _configure_logging()
+    try:
+        document = asyncio.run(scrape_page(args.url, settings))
     except FetchError as exc:
         logger.error("could not scrape page: %s", exc)
         return 1
@@ -48,6 +56,27 @@ def main(argv: list[str] | None = None) -> int:
     if not document.body_text:
         logger.warning("no main text found on %s", document.url)
     print(document.model_dump_json(indent=JSON_INDENT))
+    return 0
+
+
+def _configure_logging() -> None:
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
+def _first_validation_message(error: ValidationError) -> str:
+    first = error.errors()[0]
+    field = ".".join(str(part) for part in first["loc"])
+    return f"{field}: {first['msg']}"
+
+
+def export_schema() -> int:
+    output_path = Path(SCHEMA_OUTPUT_PATH)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    schema = Document.model_json_schema()
+    output_path.write_text(json.dumps(schema, indent=JSON_INDENT) + "\n", encoding="utf-8")
+    print(output_path)
     return 0
 
 

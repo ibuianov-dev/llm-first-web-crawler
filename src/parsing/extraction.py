@@ -1,6 +1,7 @@
 from bs4 import BeautifulSoup, Tag
 
 from ..config.extraction import (
+    KEYWORDS_SEPARATOR,
     MAIN_CONTAINER_SELECTORS,
     METHOD_CLEANED_BODY,
     METHOD_MAIN_ELEMENT,
@@ -20,12 +21,18 @@ def extract_generic(soup: BeautifulSoup) -> Extraction:
         body_text=html_to_text(container),
         content_type=classify_page(soup, method),
         extraction_method=method,
-        metadata={},
+        tags=extract_keywords(soup),
+        metadata=None,
     )
 
 
 def extract_title(soup: BeautifulSoup) -> str | None:
     return _open_graph_title(soup) or _only_heading(soup) or _title_without_site_name(soup)
+
+
+def extract_keywords(soup: BeautifulSoup) -> list[str]:
+    keywords = attr(soup.find("meta", attrs={"name": "keywords"}), "content") or ""
+    return [tag for keyword in keywords.split(KEYWORDS_SEPARATOR) if (tag := keyword.strip())]
 
 
 def find_main_container(soup: BeautifulSoup) -> tuple[Tag, str]:

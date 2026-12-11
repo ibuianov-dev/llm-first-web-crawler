@@ -1,7 +1,7 @@
 [project]
 name = "llm-first-web-crawler"
 version = "0.1.0"
-description = "Add your description here"
+description = "Crawls one website and turns its pages into clean, AI-ready JSON documents."
 readme = "README.md"
 authors = [
     { name = "ledger-bin", email = "ledger.bin@gmail.com" }
@@ -16,6 +16,7 @@ dependencies = [
 
 [project.scripts]
 scrape-page = "src.cli:main"
+export-schema = "src.cli:export_schema"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
@@ -27,6 +28,7 @@ module-name = "src"
 
 [dependency-groups]
 dev = [
+    "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
 

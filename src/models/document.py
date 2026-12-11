@@ -1,9 +1,11 @@
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "0.1.0"
+from .metadata import SiteMetadata
+
+SCHEMA_VERSION = "0.2.0"
 
 ContentType = Literal["product_page", "article", "listing", "page"]
 
@@ -35,8 +37,9 @@ class Document(BaseModel):
     source_domain: str = Field(description="Host the page was crawled from.")
     crawl_depth: int = Field(ge=0, description="BFS distance from the seed URL.")
     extraction_method: str = Field(description="Which extraction strategy produced body_text.")
-    metadata: dict[str, Any] = Field(
-        description="Site-specific structured fields (price, rating, ...)."
+    tags: list[str] = Field(description="Topic labels for filtering, e.g. the book category.")
+    metadata: SiteMetadata | None = Field(
+        description="Structured fields from a site extractor; null for generic extraction."
     )
     schema_version: str = Field(
         default=SCHEMA_VERSION, description="Bumped when the schema changes."

@@ -74,6 +74,7 @@ TEASER_PROBE_LENGTH = 40
 MAIN_CONTAINER_SELECTORS = ("main", "[role=main]")
 PAGINATION_SELECTOR = ".pager, .pagination"
 TITLE_SITE_NAME_SEPARATOR = " | "
+KEYWORDS_SEPARATOR = ","
 
 METHOD_MAIN_ELEMENT = "main_element"
 METHOD_SINGLE_ARTICLE = "single_article"
