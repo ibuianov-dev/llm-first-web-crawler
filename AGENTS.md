@@ -25,16 +25,15 @@ Scope is deliberately small. This is not a framework or a distributed crawler: i
 - A full crawl of books.toscrape.com (defaults, `--max-pages=5000`) took ~10 minutes: 1,194 pages fetched, 1,000 books saved (all of them), 194 listing pages followed, 0 failures, no URL fetched twice.
 - The pipeline was hardened against a hostile local test server (off-site redirects, redirect loops, gzip bombs, drip-fed bodies, binary bodies without a content type, wrong charsets, control characters, canonical hijacking, 50k-level nesting, Ctrl-C, unwritable outputs). Each case has a regression test.
 - The `Dockerfile` (entry point `scrape-site`, output in the `/data` volume) builds a 359 MB image and was verified on Docker Desktop for macOS: a 5-page crawl wrote to a bind-mounted folder, and `analyze-output` ran in the container with `--entrypoint analyze-output`. On Linux a bind-mounted folder may not be writable by the container's `scraper` user; the up-front path check reports that before crawling, and `--user "$(id -u):$(id -g)"` fixes it.
-- Not built yet: README.
+- **The README is written** and covers every required section: site, how to run (commands, flags, limits, exit codes, Docker), schema with an example record and the failure log fields, the module layout, design decisions, known constraints and future work.
 - Dependencies: `httpx`, `beautifulsoup4`, `lxml`, `pydantic`. Dev: `ruff`, `pytest`.
-- `README.md` is empty and is a required deliverable.
 - The module layout below is agreed. Add new modules in the same style; don't reorganize it without asking.
 
 ## Tooling
 
 - Python 3.12, managed with `uv`. Use `uv add <pkg>` / `uv remove <pkg>`, never `pip install`.
-- Run code with `uv run ...`. Tests with `uv run pytest` once pytest is added as a dev dependency (`uv add --dev pytest`).
-- The console script is declared in `pyproject.toml` under `[project.scripts]`; update it when the CLI entry point exists.
+- Run code with `uv run ...`. Tests with `uv run pytest`; lint and format with `uv run ruff check .` and `uv run ruff format .`.
+- The console scripts (`scrape-site`, `scrape-page`, `analyze-output`, `export-schema`) are declared in `pyproject.toml` under `[project.scripts]`; add new entry points there.
 
 ## Decisions already made
 
@@ -262,11 +261,11 @@ One JSON object per line. Every document has every field; use `null` for unknown
 - [x] CLI: `scrape-site --start-url=<URL> --max-pages=100 --output=output.jsonl`
 - [x] JSONL output that validates against the schema
 - [x] Failure log
-- [ ] README: site chosen and why; how to run (dependencies, commands, configuration); schema; design decisions (which pages are kept, how main content is extracted, why these metadata fields help AI workflows); Future Work
+- [x] README: site chosen and why; how to run (dependencies, commands, configuration); schema; design decisions (which pages are kept, how main content is extracted, why these metadata fields help AI workflows); Future Work
 - [x] JSON Schema file (`schema/document.schema.json`)
 - [x] Bonus: unit tests
 - [x] Bonus: configurable URL filters (`--include` / `--exclude`)
 - [x] Bonus: analytics (`analyze-output`: doc count, length stats, language / content type / depth / tag distribution, duplicates, failures)
 - [x] Bonus: Dockerfile, built and run
 
-Future Work ideas worth keeping for the README: incremental crawls with `ETag` / `Last-Modified`, robots.txt support, scheduling, monitoring and alerting, near-duplicate detection (MinHash/SimHash) and dedup across sources, chunking for RAG, JS rendering for dynamic sites.
+The README's Known constraints and Future Work sections list what isn't done (generic extraction quality, declared-only language, exact-match dedup, full re-crawls, in-memory state, no robots.txt or JS rendering). Keep them in sync when one of those is fixed. Keep the README's schema table, example record, flag defaults and test count in sync with the code too.
