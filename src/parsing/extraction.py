@@ -1,3 +1,5 @@
+"""Generic extraction for pages without a site extractor: main container, title, page type."""
+
 from bs4 import BeautifulSoup, Tag
 
 from ..config.extraction import (
@@ -35,6 +37,8 @@ def extract_keywords(soup: BeautifulSoup) -> list[str]:
     return [tag for keyword in keywords.split(KEYWORDS_SEPARATOR) if (tag := keyword.strip())]
 
 
+# Fallback chain: an explicit main region, then a single <article>, then the whole body
+# (html_to_text drops nav, header, footer, scripts and similar noise from it).
 def find_main_container(soup: BeautifulSoup) -> tuple[Tag, str]:
     for selector in MAIN_CONTAINER_SELECTORS:
         if container := soup.select_one(selector):
@@ -49,6 +53,7 @@ def classify_page(soup: BeautifulSoup, container_method: str) -> ContentType:
     open_graph_type = attr(soup.find("meta", property="og:type"), "content")
     if container_method == METHOD_SINGLE_ARTICLE or open_graph_type == "article":
         return "article"
+    # Several <article>s or a pager usually mean a list of items rather than one item.
     has_several_articles = len(soup.find_all("article")) > 1
     if has_several_articles or soup.select_one(PAGINATION_SELECTOR):
         return "listing"

@@ -20,6 +20,7 @@ PRODUCT_INFO_AVAILABILITY = "Availability"
 PRODUCT_INFO_REVIEW_COUNT = "Number of reviews"
 
 MIN_BREADCRUMBS_WITH_CATEGORY = 3
+# About 220 books carry one of these instead of a real category.
 PLACEHOLDER_CATEGORIES = frozenset({"Default", "Add a comment"})
 IN_STOCK_PREFIX = "in stock"
 DESCRIPTION_MORE_LINK_PATTERN = r"\s*\.\.\.more$"

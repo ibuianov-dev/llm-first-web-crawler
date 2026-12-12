@@ -1,3 +1,5 @@
+"""URL normalization, so each page has one URL, and the filters that decide what is followed."""
+
 import re
 from collections.abc import Sequence
 from operator import itemgetter
@@ -68,6 +70,7 @@ def _points_to_non_html_file(path: str) -> bool:
 
 
 def _is_non_content_page(parts: SplitResult) -> bool:
+    # Whole segments only, so a book slug that contains "search" is still followed.
     segment_names = {PurePosixPath(segment).stem.lower() for segment in parts.path.split("/")}
     query_keys = {key.lower() for key, _ in parse_qsl(parts.query, keep_blank_values=True)}
     return bool(segment_names & NON_CONTENT_PATH_SEGMENTS or query_keys & SEARCH_QUERY_PARAMS)
@@ -95,11 +98,14 @@ def _normalize_path(path: str) -> str:
     return _strip_index_filename(_remove_dot_segments(encoded))
 
 
+# %7Euser and ~user are the same URL: decode unreserved characters, upper-case other escapes.
 def _decode_if_unreserved(escape: re.Match[str]) -> str:
     character = chr(int(escape.group()[1:], 16))
     return character if character in UNRESERVED_CHARACTERS else escape.group().upper()
 
 
+# urljoin only resolves . and .. while joining, so URLs given without a base need this too.
+# Never climbs above the root.
 def _remove_dot_segments(path: str) -> str:
     segments: list[str] = []
     for segment in path.split("/"):
@@ -126,6 +132,7 @@ def _normalize_query(query: str) -> str:
     decoded = [
         (unquote_plus(key), separator, unquote_plus(value)) for key, separator, value in fields
     ]
+    # Sorted by key only (a stable sort), so repeated keys keep their order.
     kept = sorted(
         (field for field in decoded if not _is_ignored_param(field[0])), key=itemgetter(0)
     )

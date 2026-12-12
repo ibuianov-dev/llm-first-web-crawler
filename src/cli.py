@@ -1,3 +1,5 @@
+"""Command-line entry points: scrape-site, scrape-page, analyze-output and export-schema."""
+
 import argparse
 import asyncio
 import json
@@ -127,7 +129,9 @@ async def _scrape_site(
     async with create_client(settings) as client:
         result = await _crawl_until_done_or_interrupted(Crawler(start_url, settings, client))
 
+    # Rewritten even when empty, so the log never shows an earlier run's failures.
     failures_written = write_jsonl_atomically(failure_log_path, result.failures)
+    # Zero documents usually means a wrong URL or a blocked crawler: keep the previous output.
     if result.documents:
         documents_written = write_jsonl_atomically(output_path, result.documents)
         logger.info("wrote %d documents to %s", documents_written, output_path)
@@ -153,6 +157,7 @@ async def _crawl_until_done_or_interrupted(crawler: Crawler) -> CrawlResult:
     try:
         return await crawler.run()
     except asyncio.CancelledError:
+        # Ctrl-C cancels the crawl; uncancel so what was saved so far can still be written.
         if current_task := asyncio.current_task():
             current_task.uncancel()
         logger.warning("interrupted; writing what was saved so far")

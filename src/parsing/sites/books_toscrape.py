@@ -1,3 +1,5 @@
+"""Extraction for books.toscrape.com. Selectors and labels live in config/sites/books_toscrape.py."""
+
 import re
 
 from bs4 import BeautifulSoup, Tag
@@ -13,6 +15,8 @@ from ..text import attr, collapse_whitespace, html_to_text, node_text, remove_re
 def extract_books_toscrape(soup: BeautifulSoup, page_url: str) -> Extraction | None:
     if product := soup.select_one(cfg.PRODUCT_PAGE_SELECTOR):
         return _extract_book(soup, product, page_url)
+    # Listings are recognized here: a category with a single book card would otherwise look
+    # like a single article to the generic classifier.
     if soup.select_one(cfg.LISTING_CARD_SELECTOR):
         return _extract_listing(soup)
     return None
@@ -30,7 +34,10 @@ def _extract_listing(soup: BeautifulSoup) -> Extraction:
     )
 
 
+# body_text is the description only. Price, rating and stock go to typed metadata, so
+# embeddings see prose and filters see numbers.
 def _extract_book(soup: BeautifulSoup, product: Tag, page_url: str) -> Extraction:
+    # The product table is the main source; the visible price and stock line are fallbacks.
     product_info = _product_information(product)
     price = product_info.get(cfg.PRODUCT_INFO_PRICE_INCL_TAX) or node_text(
         product.select_one(cfg.PRICE_SELECTOR)
@@ -84,6 +91,7 @@ def _category(soup: BeautifulSoup) -> str | None:
     crumbs = [collapse_whitespace(a.get_text()) for a in soup.select(cfg.BREADCRUMB_LINK_SELECTOR)]
     if len(crumbs) < cfg.MIN_BREADCRUMBS_WITH_CATEGORY:
         return None
+    # Home > Books > Category: the last crumb, unless it's a placeholder with no topic.
     category = crumbs[-1]
     return None if category in cfg.PLACEHOLDER_CATEGORIES else category
 

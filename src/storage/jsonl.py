@@ -1,3 +1,5 @@
+"""JSONL files: atomic writes and validated reads."""
+
 import errno
 import os
 from collections.abc import Iterable
@@ -8,6 +10,8 @@ from pydantic import BaseModel, ValidationError
 from ..config.storage import FAILURE_LOG_SUFFIX, FILE_ENCODING, TEMPORARY_FILE_SUFFIX
 
 
+# Write a temporary file, fsync, then rename: a crash or Ctrl-C leaves the old file or the
+# new one, never half of one.
 def write_jsonl_atomically(path: Path, records: Iterable[BaseModel]) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = _temporary_path(path)
@@ -26,6 +30,7 @@ def write_jsonl_atomically(path: Path, records: Iterable[BaseModel]) -> int:
     return written
 
 
+# Checked before crawling, so a long crawl never fails at the final write.
 def ensure_writable(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_dir():

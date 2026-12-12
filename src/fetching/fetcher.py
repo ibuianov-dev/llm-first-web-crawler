@@ -1,3 +1,5 @@
+"""HTTP fetching with politeness, retries and safety limits. Knows nothing about HTML."""
+
 import asyncio
 import logging
 import time
@@ -25,6 +27,8 @@ from ..models.fetch import FetchError, FetchResult
 logger = logging.getLogger(__name__)
 
 
+# One limiter is shared by all workers, so --delay spaces every request to the host,
+# retries included. The lock is held while sleeping on purpose: requests leave one by one.
 class RateLimiter:
     def __init__(self, min_interval_seconds: float) -> None:
         self._min_interval_seconds = min_interval_seconds
@@ -37,6 +41,7 @@ class RateLimiter:
                 await asyncio.sleep(wait_seconds)
             self._next_request_at = time.monotonic() + self._min_interval_seconds
 
+    # Used for backoff: delays the next request of every worker, not just the one that failed.
     def pause_for(self, seconds: float) -> None:
         self._next_request_at = max(self._next_request_at, time.monotonic() + seconds)
 
@@ -46,6 +51,7 @@ def create_client(
 ) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         timeout=settings.timeout_seconds,
+        # Redirects are followed by hand so every hop can be checked against the host.
         follow_redirects=False,
         headers={"User-Agent": settings.user_agent, "Accept": ACCEPT_HEADER},
         transport=transport,
@@ -78,6 +84,8 @@ async def fetch_with_retries(
 
 async def fetch_page(client: httpx.AsyncClient, url: str, settings: Settings) -> FetchResult:
     try:
+        # httpx times out per read; this deadline covers the whole attempt, redirects and body
+        # included, so a server that drips bytes can't hold a worker.
         async with asyncio.timeout(settings.timeout_seconds):
             return await _fetch_following_same_host_redirects(client, url, settings.max_page_bytes)
     except (TimeoutError, httpx.TimeoutException) as exc:
@@ -163,6 +171,7 @@ async def _read_at_most(requested_url: str, response: httpx.Response, max_bytes:
     if declared_length.isdigit() and int(declared_length) > max_bytes:
         raise too_large
 
+    # aiter_bytes yields decompressed bytes, so a gzip bomb is stopped once it expands.
     chunks: list[bytes] = []
     size = 0
     async for chunk in response.aiter_bytes():
@@ -180,6 +189,8 @@ def _seconds_before_retry(error: FetchError, attempt: int, settings: Settings) -
     requested_wait = error.retry_after_seconds
     if requested_wait is None:
         return backoff_seconds
+    # Retrying earlier than the server asks is impolite, and a long pause would stall every
+    # worker, so a URL that asks for more than the cap is given up.
     if requested_wait > MAX_BACKOFF_SECONDS:
         logger.warning(
             "%s asks to wait %.0fs, longer than the %.0fs cap; giving up",
@@ -219,6 +230,7 @@ def _is_explicitly_not_html(media_type: str) -> bool:
     return bool(media_type) and media_type not in HTML_MEDIA_TYPES
 
 
+# Used when there is no content type: binary files must not reach the HTML parser.
 def _looks_like_html(content: bytes) -> bool:
     start = content[:HTML_SNIFF_BYTES]
     return b"\x00" not in start and b"<" in start

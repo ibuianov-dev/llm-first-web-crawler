@@ -74,7 +74,9 @@ INVISIBLE_CHARACTER_RANGES = (
     ("\N{ZERO WIDTH NO-BREAK SPACE}", "\N{ZERO WIDTH NO-BREAK SPACE}"),
 )
 
+# Characters from the start of a description searched for again later in it.
 TEASER_PROBE_LENGTH = 40
+# Measured teasers are 306-322 non-space characters long.
 TEASER_MIN_CUT_LENGTH = 250
 
 MAIN_CONTAINER_SELECTORS = ("main", "[role=main]")

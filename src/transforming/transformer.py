@@ -1,3 +1,5 @@
+"""Builds the output Document from a parsed page: ids, hashes and length signals."""
+
 import hashlib
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -10,6 +12,8 @@ from ..models.page import ParsedPage
 def build_document(page: ParsedPage, fetched_at: datetime, crawl_depth: int = 0) -> Document:
     body = page.content.body_text
     word_count = len(body.split())
+    # id hashes the URL and content_hash only the text (never fetched_at), so an unchanged
+    # page gets the same values on every run.
     return Document(
         id=_sha256_hex(page.canonical_url),
         url=page.canonical_url,

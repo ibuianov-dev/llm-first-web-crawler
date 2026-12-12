@@ -1,3 +1,5 @@
+"""Collection statistics for analyze-output, computed from documents and the failure log."""
+
 import statistics
 from collections import Counter
 from collections.abc import Iterable, Mapping

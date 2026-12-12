@@ -1,3 +1,5 @@
+"""BFS crawl of one host: decides what to fetch, what to save and when to stop."""
+
 import asyncio
 import logging
 import re
@@ -44,8 +46,10 @@ class Crawler:
         self._exclude_patterns = [re.compile(pattern) for pattern in settings.exclude_patterns]
         self._rate_limiter = RateLimiter(settings.request_delay_seconds)
         self._frontier: asyncio.Queue[QueuedUrl] = asyncio.Queue()
+        # Every URL queued or reached by a redirect, saved or not, so none is fetched twice.
         self._seen_urls: set[str] = set()
         self._saved_urls: set[str] = set()
+        # Per run and in memory: if it were persisted, a re-run would skip every page.
         self._saved_content_hashes: set[str] = set()
         self._documents: list[Document] = []
         self._failures: list[FailureRecord] = []
@@ -98,12 +102,15 @@ class Crawler:
         while True:
             queued = await self._frontier.get()
             try:
+                # Past a limit, drain the queue without fetching so frontier.join() returns.
+                # A fetch counts when it starts, so parallel workers can't overshoot the limit.
                 if self._page_limit_reached or self._fetch_limit_reached:
                     self._urls_not_visited += 1
                 else:
                     self._fetches_started += 1
                     await self._visit(queued)
             except Exception as exc:
+                # A bug on one page becomes a failure record instead of ending the run.
                 logger.exception("could not process %s", queued.url)
                 self._record_failure(queued, "processing_error", str(exc) or type(exc).__name__)
             finally:
@@ -122,8 +129,11 @@ class Crawler:
             return
 
         final_url = try_normalize_url(fetched.url_after_redirects) or queued.url
+        # The redirect target is only known now; mark it seen so it isn't queued again.
         self._seen_urls.add(final_url)
+        # Parsing is CPU-bound: a thread keeps a slow page from stalling the other workers.
         page = await asyncio.to_thread(parse_page, fetched)
+        # Links are followed before deciding to save, so listings and duplicates still lead on.
         self._follow_links(page.links, queued.depth + 1)
         outcome = self._keep_if_new_content(page, fetched.fetched_at, queued, final_url)
         self._outcomes[outcome] += 1
@@ -133,6 +143,9 @@ class Crawler:
     ) -> PageOutcome:
         if page.content.content_type in NOT_SAVED_CONTENT_TYPES:
             return "not_content"
+        # A canonical link is trusted only to name this page. If it names another page we may
+        # follow, fetch that page instead, so no page can publish its text under another
+        # page's URL and id. Otherwise the canonical is ignored and the fetched URL is used.
         canonical_is_another_page = page.canonical_url not in (queued.url, final_url)
         if canonical_is_another_page and self._should_follow(page.canonical_url):
             logger.info("%s names %s as canonical, fetching that", final_url, page.canonical_url)
@@ -143,10 +156,12 @@ class Crawler:
         if page.canonical_url in self._saved_urls:
             return "duplicate_url"
         document = build_document(page, fetched_at, queued.depth)
+        # All empty bodies share one hash, so books without a description skip this check.
         has_body = bool(document.body_text)
         if has_body and document.content_hash in self._saved_content_hashes:
             logger.info("same content as an earlier page, skipping %s", document.url)
             return "duplicate_content"
+        # Another worker may have saved the last allowed page while this one was parsed.
         if self._page_limit_reached:
             return "over_limit"
 
